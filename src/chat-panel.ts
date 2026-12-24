@@ -711,9 +711,30 @@ function mount() {
 
     const effectiveChatId = chatId || activeChatId || 'chat'
     const effectiveMessageId = String(msg?.id ?? messageId ?? 'latest')
-    const prepared = await prepareMessageForPlayback(rawText, state, cfg, (m) => {
-      if (cfg.debugLog) pushDebug(m)
-    })
+    const isUserMessage = Boolean(msg?.is_user || msg?.isUser || msg?.role === 'user')
+    let previousMessages: Array<{ id: string; text: string; role?: 'user' | 'assistant' }> = []
+    if (tavo.message.find) {
+      const recent = await tavo.message.find({ limit: 8 }).catch(() => [])
+      previousMessages = recent
+        .filter((m) => String(m?.id ?? '') !== effectiveMessageId)
+        .slice(-6)
+        .map((m) => ({
+          id: String(m.id ?? ''),
+          text: extractMessageText(m),
+          role: (m.is_user || m.isUser || m.role === 'user') ? 'user' as const : 'assistant' as const,
+        }))
+        .filter((m) => m.text.trim().length > 0)
+    }
+
+    const prepared = await prepareMessageForPlayback(
+      rawText,
+      state,
+      cfg,
+      (m) => {
+        if (cfg.debugLog) pushDebug(m)
+      },
+      { isUserMessage, previousMessages },
+    )
 
     if (cfg.debugLog) {
       for (const d of prepared.debug) {

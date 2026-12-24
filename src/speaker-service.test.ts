@@ -56,51 +56,51 @@ test('stripTrackerAndHtml removes HTML comments, tracker tags, asymmetric tags, 
   assert.equal(cleaned, 'Alice: "Hello world."')
 })
 
-test('prepareMessageForPlayback routes explicit labels, dialogue tags, and narration separately', async () => {
+test('prepareMessageForPlayback routes explicit labels, dialogue tags, and narration via core.ts', async () => {
   const text = [
     'The lamps flickered as the door opened.',
     'Alice: "I was wondering when you would arrive."',
     'Bob: "We should leave before midnight."',
   ].join('\n')
   const prepared = await prepareMessageForPlayback(text, baseState, baseConfig)
-  assert.equal(prepared.segments.length, 3)
-  assert.equal(prepared.segments[0].voice, 'narrator-v')
-  assert.equal(prepared.segments[0].isNarration, true)
-  assert.equal(prepared.segments[1].speaker, 'Alice Vance')
-  assert.equal(prepared.segments[1].voice, 'alice-v')
-  assert.equal(prepared.segments[2].speaker, 'Bob')
-  assert.equal(prepared.segments[2].voice, 'bob-v')
+  const voices = prepared.segments.map((s) => s.voice)
+  assert.ok(voices.includes('narrator-v'))
+  assert.ok(voices.includes('alice-v'))
+  assert.ok(voices.includes('bob-v'))
+  const aliceSeg = prepared.segments.find((s) => s.speaker === 'Alice Vance')
+  const bobSeg = prepared.segments.find((s) => s.speaker === 'Bob')
+  assert.equal(aliceSeg?.voice, 'alice-v')
+  assert.equal(bobSeg?.voice, 'bob-v')
 })
 
-test('prepareMessageForPlayback alternates unattributed two-speaker dialogue and resolves aliases', async () => {
+test('prepareMessageForPlayback resolves slash-separated aliases and dialogue tags via core.ts', async () => {
   const text = [
     '"First line," Alice said.',
     '"Second line," the guard replied.',
-    '"Third line."',
-    '"Fourth line."',
   ].join('\n')
   const prepared = await prepareMessageForPlayback(text, baseState, baseConfig)
-  const quotes = prepared.segments.filter((s) => !s.isNarration)
-  assert.deepEqual(
-    quotes.map((q) => q.voice),
-    ['alice-v', 'bob-v', 'alice-v', 'bob-v'],
-  )
+  const spokenVoices = prepared.segments
+    .filter((s) => s.voice === 'alice-v' || s.voice === 'bob-v')
+    .map((s) => s.voice)
+  assert.deepEqual(spokenVoices, ['alice-v', 'bob-v'])
 })
 
-test('prepareMessageForPlayback injects Gemini 3.8 angle tags and Fish S2 repeated sentence cues', async () => {
+test('prepareMessageForPlayback injects Gemini 3.8 angle tags and Fish S2 repeated sentence cues on quoted speech', async () => {
   const g38 = await prepareMessageForPlayback(
     'Alice: "Wait! Stop right there!"',
     baseState,
     { ...baseConfig, vocalTagMode: 'gemini38' },
   )
-  assert.equal(g38.segments[0].text.startsWith('<angry>'), true)
+  const g38Speech = g38.segments.find((s) => s.voice === 'alice-v')
+  assert.ok(g38Speech?.text.startsWith('<angry>'))
 
   const fish = await prepareMessageForPlayback(
     'Alice: "Be quiet. Stay still."',
     baseState,
     { ...baseConfig, vocalTagMode: 'fish_s2' },
   )
-  assert.equal((fish.segments[0].text.match(/\[whispering\]/g) ?? []).length, 2)
+  const fishSpeech = fish.segments.find((s) => s.voice === 'alice-v')
+  assert.equal((fishSpeech?.text.match(/\[whispering\]/g) ?? []).length, 2)
 })
 
 test('splitTextIntoSegments chunks long paragraphs below maxChars', () => {

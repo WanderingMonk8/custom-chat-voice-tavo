@@ -1,17 +1,66 @@
 import type { CastMember, ChatVoiceState, PluginConfig, VocalTagMode } from './config'
-import type { TavoCharacter, TavoMessage } from './tavo-types'
+import type { TavoCharacter, TavoDecisionAnswer, TavoMessage } from './tavo-types'
 import { splitTextIntoSegments, type SpeechSegment } from './audio-player'
+import {
+  USER_SPEAKER_ID,
+  UNCAST_SPEAKER_ID,
+  UNRESOLVED_SPEAKER_ID,
+  applyAssistantUserSpeakerReview,
+  applyBestAvailableSpeakerReview,
+  applyContestedDialogueChain,
+  applyContextualUserReconciliation,
+  applyExplicitPostQuoteVoiceAttributions,
+  applyNarrativeExchangeSpeakerReview,
+  applyNarrativeLocalEvidenceReview,
+  applyNarrativeRoleSpeakerReview,
+  applyOpeningBacklinkReview,
+  applyOpeningExchangeReview,
+  applyRelationshipSpeakerReview,
+  applySelfIntroductionReview,
+  applySpeakerSwitchContradictionReview,
+  assessSpeakerDiscourseEscalation,
+  buildAssistantUserSpeakerReview,
+  buildBestAvailableSpeakerReview,
+  buildContextualUserReconciliation,
+  buildOpeningBacklinkReview,
+  buildOpeningSpeakerReview,
+  buildRelationshipSpeakerReview,
+  buildSelfIntroductionReview,
+  buildSpeakerDecisionPlan,
+  buildSpeakerSwitchContradictionReview,
+  buildTtsTagPlan,
+  invalidSpeakerReviewAnswers,
+  parseRosterVoiceSegments,
+  resolveSpeakerDecisionSegments,
+  resolveTtsTagAnswers,
+  speakersForMessageRole,
+  suppressUngroundedSpeakerChoices,
+  type CharacterLike,
+  type PlaybackSegment,
+  type RelationshipReviewContext,
+  type SpeakerDecisionChoice,
+  type SpeakerDecisionPlan,
+  type TtsTagSelection,
+  type TtsTagStyle,
+} from './engine/core'
 
 export interface AttributionDebugEntry {
   speaker: string
   voice: string
-  source: 'explicit' | 'jev' | 'tag' | 'turn' | 'narrator'
+  source: string
   preview: string
+  debugPath?: string[]
 }
 
 export interface PreparedMessage {
   segments: SpeechSegment[]
   debug: AttributionDebugEntry[]
+}
+
+export interface PrepareMessageOptions {
+  isUserMessage?: boolean
+  userName?: string
+  previousMessages?: Array<{ id: string; text: string; role?: 'user' | 'assistant' }>
 }
 
 export function extractMessageText(message: TavoMessage | null | undefined): string {
@@ -20,6 +69,10 @@ export function extractMessageText(message: TavoMessage | null | undefined): str
     if (typeof field === 'string' && field.trim()) return field
   }
   return ''
+}
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 export function stripTrackerAndHtml(raw: string, skippedTrackerTags: string): string {
@@ -63,32 +116,11 @@ export function stripTrackerAndHtml(raw: string, skippedTrackerTags: string): st
   return text.trim()
 }
 
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 export function memberAliases(member: CastMember): string[] {
   return member.name
     .split('/')
     .map((s) => s.trim())
     .filter(Boolean)
-}
-
-function findMemberByName(name: string, cast: CastMember[]): CastMember | undefined {
-  const needle = name.trim().toLowerCase()
-  if (!needle) return undefined
-  for (const member of cast) {
-    for (const alias of memberAliases(member)) {
-      if (alias.toLowerCase() === needle) return member
-    }
-  }
-  for (const member of cast) {
-    for (const alias of memberAliases(member)) {
-      const low = alias.toLowerCase()
-      if (low.includes(needle) || needle.includes(low)) return member
-    }
-  }
-  return undefined
 }
 
 function characterField(card: TavoCharacter, key: string): string {
@@ -214,174 +246,88 @@ export async function scanActiveCardCast(existingCast: CastMember[]): Promise<Ca
   return [...nextCard, ...manual]
 }
 
-interface RawChunk {
-  text: string
-  isQuote: boolean
-  explicitSpeaker?: string
-  paragraphIndex: number
+function mapVocalTagMode(mode: VocalTagMode): TtsTagStyle {
+  if (mode === 'fish_s2') return 'fish'
+  if (mode === 'gemini38') return 'gemini38'
+  if (mode === 'gemini') return 'gemini'
+  return 'off'
 }
 
-function splitIntoChunks(cleaned: string, cast: CastMember[]): RawChunk[] {
-  const paragraphs = cleaned.split(/\n+/).map((p) => p.trim()).filter(Boolean)
-  const chunks: RawChunk[] = []
-  const quoteRegex = /(["“])([\s\S]*?)(["”])/g
-
-  paragraphs.forEach((para, pIdx) => {
-    // Check explicit leading "Name: ..." label
-    let paraLabel: string | undefined
-    let body = para
-    const labelMatch = /^([A-Za-z][A-Za-z0-9 '._-]{0,36}):\s+([\s\S]+)$/.exec(para)
-    if (labelMatch && findMemberByName(labelMatch[1], cast)) {
-      paraLabel = labelMatch[1].trim()
-      body = labelMatch[2].trim()
+function convertDecisionAnswers(
+  raw: Record<string, TavoDecisionAnswer> | undefined,
+): Record<string, SpeakerDecisionChoice> {
+  const out: Record<string, SpeakerDecisionChoice> = {}
+  if (!raw) return out
+  for (const [id, ans] of Object.entries(raw)) {
+    if (ans?.type !== 'choice' || typeof ans.choice !== 'string') continue
+    out[id] = {
+      choice: ans.choice,
+      probabilities: ans.probabilities ?? {},
+      confidence: typeof (ans as any).confidence === 'number' ? (ans as any).confidence : 1,
     }
-
-    let lastIndex = 0
-    quoteRegex.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = quoteRegex.exec(body)) !== null) {
-      if (match.index > lastIndex) {
-        const nar = body.slice(lastIndex, match.index).trim()
-        if (nar) chunks.push({ text: nar, isQuote: false, paragraphIndex: pIdx })
-      }
-      const speech = match[2].trim()
-      if (speech) {
-        chunks.push({
-          text: speech,
-          isQuote: true,
-          ...(paraLabel ? { explicitSpeaker: paraLabel } : {}),
-          paragraphIndex: pIdx,
-        })
-      }
-      lastIndex = match.index + match[0].length
-    }
-    if (lastIndex < body.length) {
-      const tail = body.slice(lastIndex).trim()
-      if (tail) chunks.push({ text: tail, isQuote: false, paragraphIndex: pIdx })
-    }
-  })
-
-  return chunks
+  }
+  return out
 }
 
-const SPEECH_VERBS =
-  '(?:said|asked|replied|whispered|murmured|shouted|yelled|called|laughed|sighed|muttered|answered|cried|added|continued|breathed|snapped|teased|groaned|growled|hissed|chimed|spoke|told|warned|promised|exclaimed|interrupted|blurted|stammered|chuckled)'
-
-function detectLocalSpeaker(
-  chunkIndex: number,
-  chunks: RawChunk[],
-  cast: CastMember[],
-  lastSpeaker: string | undefined,
-  prevSpeaker: string | undefined,
-): { speaker: string; source: 'explicit' | 'tag' | 'turn' | 'narrator' } {
-  const chunk = chunks[chunkIndex]
-  if (chunk.explicitSpeaker) {
-    const matched = findMemberByName(chunk.explicitSpeaker, cast)
-    if (matched) return { speaker: matched.name.split('/')[0].trim(), source: 'explicit' }
-  }
-
-  // Check narration in the same paragraph (before & after the quote)
-  const neighbors = [chunks[chunkIndex - 1], chunks[chunkIndex + 1]].filter(
-    (c) => c && !c.isQuote && c.paragraphIndex === chunk.paragraphIndex,
-  )
-  for (const n of neighbors) {
-    for (const member of cast) {
-      for (const alias of memberAliases(member)) {
-        const esc = escapeRegex(alias)
-        const re = new RegExp(`\\b${esc}\\b[^.!?]{0,40}\\b${SPEECH_VERBS}\\b|\\b${SPEECH_VERBS}\\b[^.!?]{0,20}\\b${esc}\\b`, 'i')
-        if (re.test(n.text)) {
-          return { speaker: memberAliases(member)[0], source: 'tag' }
-        }
-      }
-    }
-  }
-
-  // Fallback: single character mentioned in same paragraph narration
-  for (const n of neighbors) {
-    const hits = cast.filter((m) =>
-      memberAliases(m).some((a) => new RegExp(`\\b${escapeRegex(a)}\\b`, 'i').test(n.text)),
-    )
-    if (hits.length === 1) {
-      return { speaker: memberAliases(hits[0])[0], source: 'tag' }
-    }
-  }
-
-  // Two-character turn alternation when unattributed
-  if (prevSpeaker && lastSpeaker && prevSpeaker !== lastSpeaker) {
-    return { speaker: prevSpeaker, source: 'turn' }
-  }
-  if (lastSpeaker) return { speaker: lastSpeaker, source: 'turn' }
-  if (cast.length === 1) return { speaker: memberAliases(cast[0])[0], source: 'turn' }
-  return { speaker: 'Narrator', source: 'narrator' }
-}
-
-async function evaluateJevSpeakers(
-  chunks: RawChunk[],
-  cast: CastMember[],
-  onLog?: (msg: string) => void,
-): Promise<Map<number, string>> {
-  const result = new Map<number, string>()
-  if (!cast.length || !tavo.decision?.evaluate || !tavo.decision?.isAvailable) return result
-  const available = await tavo.decision.isAvailable().catch(() => false)
-  if (!available) return result
-
-  const quoteIndices = chunks
-    .map((c, idx) => (c.isQuote && !c.explicitSpeaker ? idx : -1))
-    .filter((i) => i >= 0)
-    .slice(0, 24)
-  if (!quoteIndices.length) return result
-
-  const criteria: Record<string, string> = {}
-  cast.forEach((m, i) => {
-    criteria[`c${i}`] = memberAliases(m).join(' / ')
-  })
-  criteria.unknown = 'Unknown or ambiguous speaker'
-
-  const questions: Record<string, any> = {}
-  for (const idx of quoteIndices) {
-    questions[`q${idx}`] = {
-      type: 'choice',
-      instructions: `Who speaks quote #${idx}: "${chunks[idx].text.slice(0, 140)}"?`,
-      criteria,
-    }
-  }
-
+async function evaluateDecisionBatch(
+  state: Record<string, unknown>,
+  questions: SpeakerDecisionPlan['questions'],
+  timeoutMs = 30_000,
+): Promise<Record<string, SpeakerDecisionChoice>> {
+  if (!tavo.decision?.evaluate || !Object.keys(questions).length) return {}
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const stateText = chunks
-      .map((c, idx) => `[${idx}${c.isQuote ? ' QUOTE' : ' NARR'}] ${c.text}`)
-      .join('\n')
-      .slice(0, 8000)
+    const result = await Promise.race([
+      tavo.decision.evaluate({ state, questions: questions as any }, { timeout: timeoutMs }),
+      new Promise<null>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Decision timed out after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+    return convertDecisionAnswers(result?.answers)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
-    const evalRes = await tavo.decision.evaluate(
-      {
-        state: {
-          cast: cast.map((m) => m.name),
-          message: stateText,
-        },
-        questions,
-      },
-      { timeout: 30_000 },
-    )
-    if (!evalRes?.answers) return result
-    for (const idx of quoteIndices) {
-      const ans = evalRes.answers[`q${idx}`]
-      if (ans?.type === 'choice' && ans.choice && ans.choice !== 'unknown') {
-        const conf = ans.probabilities?.[ans.choice] ?? 1
-        const match = /^c(\d+)$/.exec(ans.choice)
-        if (match && conf >= 0.45) {
-          const member = cast[Number(match[1])]
-          if (member) result.set(idx, memberAliases(member)[0])
+async function evaluateJevVocalTags(
+  plan: SpeakerDecisionPlan,
+  tagStyle: Exclude<TtsTagStyle, 'off'>,
+  onLog?: (msg: string) => void,
+): Promise<Map<string, TtsTagSelection>> {
+  const selections = new Map<string, TtsTagSelection>()
+  const speechIds = plan.state.speeches.map((s) => s.id)
+  if (!speechIds.length) return selections
+
+  // Batch speeches 2 at a time to stay safely within Decision model response limits
+  for (let i = 0; i < speechIds.length; i += 2) {
+    const batchIds = speechIds.slice(i, i + 2)
+    const tagPlan = buildTtsTagPlan(plan, batchIds, undefined, tagStyle, false, 'all')
+    if (!Object.keys(tagPlan.questions).length) continue
+    try {
+      const answers = await evaluateDecisionBatch(tagPlan.state as any, tagPlan.questions, 20_000)
+      const resolved = resolveTtsTagAnswers(tagPlan, answers, tagStyle)
+      for (const [id, sel] of resolved.entries()) {
+        selections.set(id, sel)
+      }
+    } catch (err) {
+      onLog?.(`Jev vocal-tag batch failed: ${err instanceof Error ? err.message : String(err)}`)
+      // Retry individually on batch failure
+      for (const id of batchIds) {
+        try {
+          const singlePlan = buildTtsTagPlan(plan, [id], undefined, tagStyle, false, 'all')
+          const answers = await evaluateDecisionBatch(singlePlan.state as any, singlePlan.questions, 15_000)
+          const resolved = resolveTtsTagAnswers(singlePlan, answers, tagStyle)
+          for (const [k, v] of resolved.entries()) selections.set(k, v)
+        } catch {
+          // Safe fallback: leave speech untagged
         }
       }
     }
-    onLog?.(`Jev attributed ${result.size}/${quoteIndices.length} quote(s).`)
-  } catch (err) {
-    onLog?.(`Jev decision fallback to local parser: ${err instanceof Error ? err.message : String(err)}`)
   }
-  return result
+  return selections
 }
 
-function applyVocalTag(text: string, mode: VocalTagMode): string {
+function applySimpleFallbackTag(text: string, mode: VocalTagMode): string {
   if (mode === 'off') return text
   const lower = text.toLowerCase()
   let tag = ''
@@ -393,10 +339,69 @@ function applyVocalTag(text: string, mode: VocalTagMode): string {
 
   if (!tag) return text
   if (mode === 'fish_s2') {
-    // Repeat leading cue per sentence to respect Fish S2 sentence-level scoping
     return text.replace(/(^|[.!?…]\s+)([A-Z])/g, `$1${tag} $2`)
   }
   return `${tag} ${text}`
+}
+
+function mapSegmentsToOutput(
+  playbackSegments: PlaybackSegment[],
+  state: ChatVoiceState,
+  config: PluginConfig,
+  tagSelections: Map<string, TtsTagSelection>,
+  tagMode: VocalTagMode,
+  usedJev: boolean,
+): PreparedMessage {
+  const narratorVoice = state.narratorVoice || config.narratorVoice
+  const userVoice = state.userVoice || config.userVoice || narratorVoice
+  const castById = new Map(state.cast.map((m) => [m.id, m]))
+  const rawSegments: Array<{ speaker: string; voice: string; text: string; isNarration: boolean }> = []
+  const debug: AttributionDebugEntry[] = []
+  const tagList = [...tagSelections.values()]
+  let speechCursor = 0
+
+  for (const seg of playbackSegments) {
+    const isNarration = !seg.speakerId
+    let speaker = 'Narrator'
+    let voice = narratorVoice
+
+    if (seg.speakerId === USER_SPEAKER_ID) {
+      speaker = 'User'
+      voice = userVoice
+    } else if (seg.speakerId && castById.has(seg.speakerId)) {
+      const member = castById.get(seg.speakerId)!
+      speaker = memberAliases(member)[0] || member.name
+      voice = member.voice || narratorVoice
+    } else if (seg.speakerId === UNCAST_SPEAKER_ID || seg.speakerId === UNRESOLVED_SPEAKER_ID) {
+      speaker = seg.speakerId === UNCAST_SPEAKER_ID ? 'Uncast' : 'Unresolved'
+      voice = narratorVoice
+    }
+
+    let text = seg.ttsText || seg.text
+    if (!isNarration && tagMode !== 'off' && !seg.ttsText) {
+      const sel = tagList[speechCursor]
+      speechCursor += 1
+      if (sel?.ttsText) {
+        text = sel.ttsText
+      } else if (!usedJev) {
+        text = applySimpleFallbackTag(text, tagMode)
+      }
+    }
+
+    rawSegments.push({ speaker, voice, text, isNarration })
+    debug.push({
+      speaker,
+      voice,
+      source: isNarration ? 'narrator' : usedJev ? 'jev-core' : 'local-core',
+      preview: text.slice(0, 80),
+      ...(seg.debugPath ? { debugPath: seg.debugPath } : {}),
+    })
+  }
+
+  return {
+    segments: splitTextIntoSegments(rawSegments, 360),
+    debug,
+  }
 }
 
 export async function prepareMessageForPlayback(
@@ -404,85 +409,255 @@ export async function prepareMessageForPlayback(
   state: ChatVoiceState,
   config: PluginConfig,
   onLog?: (msg: string) => void,
+  opts?: PrepareMessageOptions,
 ): Promise<PreparedMessage> {
+  const isUserMessage = opts?.isUserMessage === true
   const cleaned = stripTrackerAndHtml(rawText, config.skippedTrackerTags)
   if (!cleaned) return { segments: [], debug: [] }
 
-  const narratorVoice = state.narratorVoice || config.narratorVoice
-  const userVoice = state.userVoice || config.userVoice || narratorVoice
-  const chunks = splitIntoChunks(cleaned, state.cast)
-  if (!chunks.length) {
-    return {
-      segments: splitTextIntoSegments([{ speaker: 'Narrator', voice: narratorVoice, text: cleaned, isNarration: true }]),
-      debug: [{ speaker: 'Narrator', voice: narratorVoice, source: 'narrator', preview: cleaned.slice(0, 80) }],
-    }
+  const baseSpeakers: CharacterLike[] = state.cast.map((m) => ({
+    id: m.id,
+    name: m.name,
+  }))
+  const speakers = speakersForMessageRole(baseSpeakers, isUserMessage, opts?.userName || 'User')
+  const cardSpeakerId = state.cast.length === 1 ? state.cast[0].id : null
+  const tagStyle = mapVocalTagMode(config.vocalTagMode)
+
+  const relationshipContext: RelationshipReviewContext = {
+    previousMessages: (opts?.previousMessages ?? []).slice(-6).map((m) => ({
+      id: m.id,
+      text: stripTrackerAndHtml(m.text, config.skippedTrackerTags).slice(0, 1200),
+      ...(m.role ? { role: m.role } : {}),
+    })),
+    ghosts: [],
   }
 
-  const jevMap =
-    config.useJevDecisions && state.cast.length > 0
-      ? await evaluateJevSpeakers(chunks, state.cast, onLog)
-      : new Map<number, string>()
-
-  const rawSegments: Array<{ speaker: string; voice: string; text: string; isNarration: boolean }> = []
-  const debug: AttributionDebugEntry[] = []
-  let lastSpeaker: string | undefined
-  let prevSpeaker: string | undefined
-
-  for (let i = 0; i < chunks.length; i += 1) {
-    const chunk = chunks[i]
-    if (!chunk.isQuote) {
-      rawSegments.push({
-        speaker: 'Narrator',
-        voice: narratorVoice,
-        text: chunk.text,
-        isNarration: true,
-      })
-      debug.push({
-        speaker: 'Narrator',
-        voice: narratorVoice,
-        source: 'narrator',
-        preview: chunk.text.slice(0, 80),
-      })
-      continue
-    }
-
-    let speaker: string
-    let source: AttributionDebugEntry['source']
-    const jevSpeaker = jevMap.get(i)
-    if (jevSpeaker) {
-      speaker = jevSpeaker
-      source = 'jev'
-    } else {
-      const local = detectLocalSpeaker(i, chunks, state.cast, lastSpeaker, prevSpeaker)
-      speaker = local.speaker
-      source = local.source
-    }
-
-    const member = findMemberByName(speaker, state.cast)
-    const voice = member?.voice || (speaker.toLowerCase() === 'user' ? userVoice : narratorVoice)
-    const spokenText = applyVocalTag(chunk.text, config.vocalTagMode)
-
-    rawSegments.push({
-      speaker,
-      voice,
-      text: spokenText,
-      isNarration: false,
-    })
-    debug.push({
-      speaker,
-      voice,
-      source,
-      preview: spokenText.slice(0, 80),
-    })
-
-    if (speaker !== 'Narrator' && speaker !== lastSpeaker) {
-      prevSpeaker = lastSpeaker
-      lastSpeaker = speaker
-    }
+  // Deterministic core.ts baseline (confidence-scored subjects, speech verbs, aliases, turn chains, anonymous roles)
+  const runDeterministic = () => {
+    const defaultSpeakerId = isUserMessage ? USER_SPEAKER_ID : cardSpeakerId
+    const segs = parseRosterVoiceSegments(
+      cleaned,
+      defaultSpeakerId,
+      speakers,
+      config.skippedTrackerTags,
+      null,
+      config.debugLog,
+    )
+    return mapSegmentsToOutput(segs, state, config, new Map(), config.vocalTagMode, false)
   }
 
-  return {
-    segments: splitTextIntoSegments(rawSegments, 360),
-    debug,
+  const canUseDecisions =
+    config.useJevDecisions &&
+    typeof tavo !== 'undefined' &&
+    Boolean(tavo.decision?.isAvailable && tavo.decision?.evaluate) &&
+    (await tavo.decision!.isAvailable().catch(() => false))
+
+  if (!canUseDecisions) {
+    return runDeterministic()
+  }
+
+  try {
+    const decisionPlan = buildSpeakerDecisionPlan(
+      cleaned,
+      speakers,
+      isUserMessage,
+      config.skippedTrackerTags,
+    )
+    const questionCount = Object.keys(decisionPlan.questions).length
+    if (!decisionPlan.state.speeches.length || questionCount === 0 || questionCount > 256) {
+      return runDeterministic()
+    }
+
+    // Run Jev vocal-tag ranking in parallel with first-pass speaker attribution
+    const tagPromise = tagStyle !== 'off'
+      ? evaluateJevVocalTags(decisionPlan, tagStyle, onLog)
+      : Promise.resolve(new Map<string, TtsTagSelection>())
+
+    // 1. First-pass Jev speaker & turn-chain decision
+    const answers = await evaluateDecisionBatch(
+      {
+        ...decisionPlan.state,
+        previousMessages: relationshipContext.previousMessages,
+        cardSpeakerPrior: cardSpeakerId,
+        contextPolicy:
+          'Earlier messages are context, not assignments. The single-character card is a weak preference, not proof. Respect names, actions, pronouns, roles, and channel changes; choose unclear when uncertain.',
+      },
+      decisionPlan.questions,
+    )
+
+    suppressUngroundedSpeakerChoices(decisionPlan, answers, relationshipContext, cardSpeakerId)
+
+    // 2. Assistant/User speaker review
+    let userReviewFailed = false
+    const userReview = buildAssistantUserSpeakerReview(decisionPlan, answers)
+    if (userReview && Object.keys(userReview.questions).length) {
+      try {
+        const reviewed = await evaluateDecisionBatch(userReview.state as any, userReview.questions, 15_000)
+        applyAssistantUserSpeakerReview(decisionPlan, answers, reviewed)
+      } catch (err) {
+        userReviewFailed = true
+        onLog?.(`User speaker review failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    // 3. Discourse escalation & relationship review
+    let relationshipReviewFailed = false
+    const discourseAssessment = assessSpeakerDiscourseEscalation(decisionPlan, answers)
+    const relationshipReview = buildRelationshipSpeakerReview(
+      decisionPlan,
+      answers,
+      relationshipContext,
+      null,
+      {
+        cardSpeakerId,
+        targets: [...new Set(discourseAssessment.runs.flatMap((r) => r.targets))],
+        strategy: 'run',
+      },
+    )
+    if (relationshipReview && Object.keys(relationshipReview.questions).length) {
+      try {
+        const reviewed = await evaluateDecisionBatch(
+          relationshipReview.state as any,
+          relationshipReview.questions,
+          20_000,
+        )
+        const invalid = invalidSpeakerReviewAnswers(relationshipReview.questions, reviewed)
+        if (invalid.length) {
+          relationshipReviewFailed = true
+          for (const id of invalid) {
+            if (id.startsWith('relationship_s')) reviewed[id] = { choice: 'no_clear_identity', probabilities: {}, confidence: 0 }
+            else delete reviewed[id]
+          }
+        }
+        applyRelationshipSpeakerReview(decisionPlan, answers, reviewed, relationshipReview.ghostOptions, null, null, true)
+      } catch (err) {
+        relationshipReviewFailed = true
+        onLog?.(`Relationship review failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    // 4. Contextual user reconciliation
+    const personaReview = buildContextualUserReconciliation(decisionPlan, answers, relationshipContext)
+    if (personaReview && Object.keys(personaReview.questions).length) {
+      try {
+        const reviewed = await evaluateDecisionBatch(personaReview.state as any, personaReview.questions, 15_000)
+        const invalid = invalidSpeakerReviewAnswers(personaReview.questions, reviewed)
+        for (const id of invalid) delete reviewed[id]
+        applyContextualUserReconciliation(decisionPlan, answers, reviewed, personaReview.questions)
+      } catch {
+        userReviewFailed = true
+      }
+    }
+    answers.persona_phase_complete = { choice: 'complete', probabilities: {}, confidence: 0 }
+    applyExplicitPostQuoteVoiceAttributions(decisionPlan, answers)
+
+    // 5. Opening speaker review
+    if (!relationshipReviewFailed) {
+      const openingReview = buildOpeningSpeakerReview(decisionPlan, answers, relationshipContext, cardSpeakerId)
+      if (openingReview && Object.keys(openingReview.questions).length) {
+        try {
+          const reviewed = await evaluateDecisionBatch(openingReview.state as any, openingReview.questions, 15_000)
+          if (!invalidSpeakerReviewAnswers(openingReview.questions, reviewed).length) {
+            applyRelationshipSpeakerReview(decisionPlan, answers, reviewed, openingReview.ghostOptions, null, null, true)
+            applyOpeningExchangeReview(decisionPlan, answers, reviewed)
+          }
+        } catch {
+          relationshipReviewFailed = true
+        }
+      }
+    }
+
+    // 6. Opening backlink review
+    if (!relationshipReviewFailed) {
+      const backlinkReview = buildOpeningBacklinkReview(decisionPlan, answers, relationshipContext, cardSpeakerId)
+      if (backlinkReview && Object.keys(backlinkReview.questions).length) {
+        try {
+          const reviewed = await evaluateDecisionBatch(backlinkReview.state as any, backlinkReview.questions, 15_000)
+          if (!invalidSpeakerReviewAnswers(backlinkReview.questions, reviewed).length) {
+            applyOpeningBacklinkReview(decisionPlan, answers, reviewed, backlinkReview.links)
+          }
+        } catch {
+          relationshipReviewFailed = true
+        }
+      }
+    }
+
+    // 7. Self-introduction review
+    if (!relationshipReviewFailed && !userReviewFailed) {
+      const introReview = buildSelfIntroductionReview(decisionPlan, relationshipContext)
+      if (introReview && Object.keys(introReview.questions).length) {
+        try {
+          const reviewed = await evaluateDecisionBatch(introReview.state as any, introReview.questions, 8_000)
+          if (!invalidSpeakerReviewAnswers(introReview.questions, reviewed).length) {
+            applySelfIntroductionReview(decisionPlan, answers, introReview, reviewed)
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
+    // 8. Contested switch, narrative role, exchange, local evidence, and joint chain reviews
+    if (!relationshipReviewFailed && !userReviewFailed) {
+      const switchReview = buildSpeakerSwitchContradictionReview(decisionPlan, answers, relationshipContext, cardSpeakerId)
+      if (switchReview && Object.keys(switchReview.questions).length) {
+        try {
+          const reviewed = await evaluateDecisionBatch(switchReview.state as any, switchReview.questions, 10_000)
+          if (!invalidSpeakerReviewAnswers(switchReview.questions, reviewed).length) {
+            applySpeakerSwitchContradictionReview(decisionPlan, answers, switchReview, reviewed)
+            applyNarrativeRoleSpeakerReview(decisionPlan, answers, switchReview, reviewed)
+            applyNarrativeExchangeSpeakerReview(decisionPlan, answers, switchReview, reviewed)
+            applyNarrativeLocalEvidenceReview(decisionPlan, answers, switchReview, reviewed)
+            applyContestedDialogueChain(decisionPlan, answers, switchReview, reviewed)
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
+    // 9. Best-available speaker guess for unresolved lines
+    if (!relationshipReviewFailed && !userReviewFailed) {
+      const bestReview = buildBestAvailableSpeakerReview(decisionPlan, answers, relationshipContext, cardSpeakerId)
+      if (bestReview && Object.keys(bestReview.questions).length) {
+        try {
+          const reviewed = await evaluateDecisionBatch(bestReview.state as any, bestReview.questions, 8_000)
+          if (!invalidSpeakerReviewAnswers(bestReview.questions, reviewed).length) {
+            applyBestAvailableSpeakerReview(decisionPlan, answers, bestReview, reviewed)
+          }
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
+    const segments = resolveSpeakerDecisionSegments(
+      cleaned,
+      decisionPlan,
+      answers,
+      speakers,
+      {
+        isUserMessage,
+        cardSpeakerId: null,
+        historicalSpeakerId: null,
+        evidenceOnly: true,
+        skippedTrackerTagPairs: config.skippedTrackerTags,
+        includeDebug: config.debugLog,
+        discourse: {
+          assessment: discourseAssessment,
+          answers: null,
+          status: relationshipReviewFailed
+            ? 'global-context review failed; no forced inheritance'
+            : 'handled by targeted global-context review',
+        },
+      },
+    )
+
+    const tagSelections = await tagPromise
+    onLog?.(`core.ts Jev pipeline complete: ${segments.length} segment(s), ${tagSelections.size} tagged speech(es).`)
+    return mapSegmentsToOutput(segments, state, config, tagSelections, config.vocalTagMode, true)
+  } catch (err) {
+    onLog?.(`core.ts Jev fallback to deterministic core parser: ${err instanceof Error ? err.message : String(err)}`)
+    return runDeterministic()
   }
 }

@@ -3035,7 +3035,7 @@ function readParsedMessages(value: unknown): Record<string, CachedMessageParse> 
       if (text) {
         segments.push({
           text,
-          speakerId: speakerId?.slice(0, 256) ?? null,
+          speakerId: typeof speakerId === 'string' ? speakerId.slice(0, 256) : null,
           ...(ttsText ? { ttsText } : {}),
           ...(ttsTag && (
             ttsTag.emotions.length > 0
