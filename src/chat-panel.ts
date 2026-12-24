@@ -280,7 +280,7 @@ function mount() {
     for (const fv of favoriteVoices) {
       const opt = document.createElement('option')
       opt.value = fv.id
-      opt.textContent = `★ ${fv.name} (${fv.provider})`
+      opt.textContent = `★ ${fv.name}`
       if (fv.id === currentVoice) opt.selected = true
       sel.appendChild(opt)
     }
