@@ -14,7 +14,7 @@ export const GLOBAL_SFX_VOLUME_KEY = 'chatVoice.sfxVolume'
 
 export async function loadFreesoundKey(): Promise<string> {
   try {
-    const raw = await tavo.variable.get(GLOBAL_FREESOUND_KEY, { scope: 'global' })
+    const raw = await tavo.variable.get(GLOBAL_FREESOUND_KEY, 'global')
     return typeof raw === 'string' ? raw : ''
   } catch {
     return ''
@@ -22,12 +22,12 @@ export async function loadFreesoundKey(): Promise<string> {
 }
 
 export async function saveFreesoundKey(key: string): Promise<void> {
-  await tavo.variable.set(GLOBAL_FREESOUND_KEY, key.trim(), { scope: 'global' })
+  await tavo.variable.set(GLOBAL_FREESOUND_KEY, key.trim(), 'global')
 }
 
 export async function loadFavoriteSounds(): Promise<FavoriteSound[]> {
   try {
-    const raw = await tavo.variable.get(GLOBAL_FAVORITE_SOUNDS_KEY, { scope: 'global' })
+    const raw = await tavo.variable.get(GLOBAL_FAVORITE_SOUNDS_KEY, 'global')
     return Array.isArray(raw) ? (raw as FavoriteSound[]) : []
   } catch {
     return []
@@ -35,12 +35,12 @@ export async function loadFavoriteSounds(): Promise<FavoriteSound[]> {
 }
 
 export async function saveFavoriteSounds(list: FavoriteSound[]): Promise<void> {
-  await tavo.variable.set(GLOBAL_FAVORITE_SOUNDS_KEY, list, { scope: 'global' })
+  await tavo.variable.set(GLOBAL_FAVORITE_SOUNDS_KEY, list, 'global')
 }
 
 export async function loadSfxVolume(): Promise<number> {
   try {
-    const raw = Number(await tavo.variable.get(GLOBAL_SFX_VOLUME_KEY, { scope: 'global' }))
+    const raw = Number(await tavo.variable.get(GLOBAL_SFX_VOLUME_KEY, 'global'))
     return Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0.35
   } catch {
     return 0.35
@@ -49,7 +49,7 @@ export async function loadSfxVolume(): Promise<number> {
 
 export async function saveSfxVolume(vol: number): Promise<void> {
   const clamped = Math.max(0, Math.min(1, vol))
-  await tavo.variable.set(GLOBAL_SFX_VOLUME_KEY, clamped, { scope: 'global' })
+  await tavo.variable.set(GLOBAL_SFX_VOLUME_KEY, clamped, 'global')
 }
 
 export async function searchFreesound(

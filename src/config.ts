@@ -111,7 +111,7 @@ export function readPluginConfig(): PluginConfig {
 
 export async function loadChatState(): Promise<ChatVoiceState> {
   try {
-    const stored = (await tavo.variable.get(CHAT_STATE_KEY, { scope: 'chat' })) as
+    const stored = (await tavo.variable.get(CHAT_STATE_KEY, 'chat')) as
       | Partial<ChatVoiceState>
       | null
     if (stored && typeof stored === 'object') {
@@ -138,12 +138,12 @@ export async function loadChatState(): Promise<ChatVoiceState> {
 }
 
 export async function saveChatState(state: ChatVoiceState): Promise<void> {
-  await tavo.variable.set(CHAT_STATE_KEY, state, { scope: 'chat' })
+  await tavo.variable.set(CHAT_STATE_KEY, state, 'chat')
 }
 
 export async function loadSavedRecordings(): Promise<SavedRecordingEntry[]> {
   try {
-    const stored = await tavo.variable.get(GLOBAL_SAVED_KEY, { scope: 'global' })
+    const stored = await tavo.variable.get(GLOBAL_SAVED_KEY, 'global')
     return Array.isArray(stored) ? (stored as SavedRecordingEntry[]) : []
   } catch {
     return []
@@ -151,5 +151,5 @@ export async function loadSavedRecordings(): Promise<SavedRecordingEntry[]> {
 }
 
 export async function saveSavedRecordings(entries: SavedRecordingEntry[]): Promise<void> {
-  await tavo.variable.set(GLOBAL_SAVED_KEY, entries, { scope: 'global' })
+  await tavo.variable.set(GLOBAL_SAVED_KEY, entries, 'global')
 }

@@ -763,7 +763,7 @@ function mount() {
 
   const loadFabPos = async () => {
     try {
-      const raw = (await tavo.variable.get(GLOBAL_FAB_POS_KEY, { scope: 'global' })) as FabPosition | null
+      const raw = (await tavo.variable.get(GLOBAL_FAB_POS_KEY, 'global')) as FabPosition | null
       if (raw && Number.isFinite(raw.left) && Number.isFinite(raw.top)) {
         applyFabPos(raw)
       }
@@ -806,7 +806,7 @@ function mount() {
       const rect = fab.getBoundingClientRect()
       const savedPos = clampFab({ left: rect.left, top: rect.top })
       applyFabPos(savedPos)
-      void tavo.variable.set(GLOBAL_FAB_POS_KEY, savedPos, { scope: 'global' }).catch(() => undefined)
+      void tavo.variable.set(GLOBAL_FAB_POS_KEY, savedPos, 'global').catch(() => undefined)
     } else {
       void player.unlock()
       setOpen(root.dataset.open !== 'true')
@@ -827,7 +827,7 @@ function mount() {
   closeBtn?.addEventListener('click', () => setOpen(false))
   resetFabBtn?.addEventListener('click', () => {
     applyFabPos(null)
-    void tavo.variable.delete?.(GLOBAL_FAB_POS_KEY, { scope: 'global' }).catch(() => undefined)
+    void tavo.variable.unset?.(GLOBAL_FAB_POS_KEY, 'global').catch(() => undefined)
   })
 
   root.querySelectorAll<HTMLButtonElement>('.cv-tab').forEach((btn) => {

@@ -89,9 +89,9 @@ export interface TavoLastMessageActionPayload {
 
 export interface TavoApi {
   variable: {
-    get: (key: string, opts?: { scope?: 'chat' | 'global' }) => Promise<unknown>
-    set: (key: string, value: unknown, opts?: { scope?: 'chat' | 'global' }) => Promise<void>
-    delete?: (key: string, opts?: { scope?: 'chat' | 'global' }) => Promise<void>
+    get: (key: string, scope?: 'chat' | 'global') => Promise<unknown>
+    set: (key: string, value: unknown, scope?: 'chat' | 'global') => Promise<void>
+    unset?: (key: string, scope?: 'chat' | 'global') => Promise<boolean>
   }
   message: {
     current: () => Promise<TavoMessage | null>

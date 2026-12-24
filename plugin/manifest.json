@@ -2,7 +2,7 @@
   "specVersion": 2,
   "id": "com.wanderingmonk8.chat-voice",
   "name": { "$t": "plugin.name" },
-  "version": "1.3.1",
+  "version": "1.3.2",
   "author": "WanderingMonk8",
   "description": { "$t": "plugin.description" },
   "releaseNotes": { "$t": "plugin.releaseNotes" },

@@ -114,15 +114,34 @@ export async function searchVoiceCatalog(
   }).filter((v) => v.id)
 }
 
+const FAVORITE_VOICES_BACKUP_FILE = 'chat-voice-favorite-voices.json'
+
 export async function loadFavoriteVoices(): Promise<CatalogVoice[]> {
   try {
-    const raw = await tavo.variable.get(GLOBAL_FAVORITE_VOICES_KEY, { scope: 'global' })
-    return Array.isArray(raw) ? (raw as CatalogVoice[]) : []
+    const raw = await tavo.variable.get(GLOBAL_FAVORITE_VOICES_KEY, 'global')
+    if (Array.isArray(raw) && raw.length > 0) return raw as CatalogVoice[]
   } catch {
-    return []
+    // Fall through to file backup.
   }
+  try {
+    const rawFile = await tavo.file.load(FAVORITE_VOICES_BACKUP_FILE, { scope: 'global', encoding: 'utf8' })
+    if (typeof rawFile === 'string') {
+      const parsed = JSON.parse(rawFile)
+      if (Array.isArray(parsed)) return parsed as CatalogVoice[]
+    }
+  } catch {
+    // No backup yet.
+  }
+  return []
 }
 
 export async function saveFavoriteVoices(voices: CatalogVoice[]): Promise<void> {
-  await tavo.variable.set(GLOBAL_FAVORITE_VOICES_KEY, voices, { scope: 'global' })
+  await Promise.allSettled([
+    tavo.variable.set(GLOBAL_FAVORITE_VOICES_KEY, voices, 'global'),
+    tavo.file.save(FAVORITE_VOICES_BACKUP_FILE, JSON.stringify(voices), {
+      scope: 'global',
+      encoding: 'utf8',
+      mimeType: 'application/json',
+    }),
+  ])
 }
