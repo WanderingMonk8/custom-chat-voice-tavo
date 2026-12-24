@@ -222,6 +222,30 @@
   background: rgba(251, 191, 36, 0.12);
 }
 
+.cv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cv-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+}
+
+.cv-card-desc {
+  font-size: 11px;
+  color: #d1d5db;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .cv-tab.is-active {
   background: rgba(99, 102, 241, 0.24);
   color: #e0e7ff;

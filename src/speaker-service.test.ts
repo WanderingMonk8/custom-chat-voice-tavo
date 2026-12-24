@@ -147,12 +147,13 @@ test('translate resolves explicit zh-CN/en overrides and interpolates params', (
   )
 })
 
-test('filterVoices matches by name, id, description, or tag case-insensitively', () => {
+test('filterVoices matches by name, id, description, author, or tag case-insensitively', () => {
   const sample = [
-    { id: 'v1', name: 'Warm Narrator', provider: 'fish' as const, tags: ['calm', 'story'] },
-    { id: 'v2', name: 'Bright Hero', provider: 'elevenlabs' as const, description: 'Energetic voice' },
+    { id: 'v1', name: 'Warm Narrator', provider: 'fish' as const, author: 'Alice', tags: ['calm', 'story'] },
+    { id: 'v2', name: 'Bright Hero', provider: 'fish' as const, description: 'Energetic voice' },
   ]
   assert.equal(filterVoices(sample, 'story').length, 1)
+  assert.equal(filterVoices(sample, 'alice')[0].id, 'v1')
   assert.equal(filterVoices(sample, 'energetic')[0].id, 'v2')
   assert.equal(filterVoices(sample, '').length, 2)
 })

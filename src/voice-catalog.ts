@@ -1,47 +1,62 @@
-import type { PluginConfig, TtsProviderId } from './config'
+import { readCommunityVoiceList, type CommunityVoice } from './engine/core'
 
 export interface CatalogVoice {
   id: string
   name: string
-  provider: TtsProviderId
+  provider: 'fish'
   description?: string
+  category?: string
   language?: string
+  languages?: string[]
+  author?: string
+  likeCount?: number
+  taskCount?: number
+  licensed?: boolean
+  licensedNote?: string | null
+  communityLink?: string
   previewUrl?: string
   tags?: string[]
 }
 
+export interface FishCatalogQuery {
+  title?: string
+  tags?: string[]
+  language?: string
+  sortBy?: 'score' | 'task_count' | 'created_at'
+  pageNumber?: number
+  pageSize?: number
+}
+
+export interface FishCatalogResponse {
+  items: CatalogVoice[]
+  total: number
+  hasMore: boolean
+  pageNumber: number
+}
+
 export const GLOBAL_FAVORITE_VOICES_KEY = 'chatVoice.favoriteVoices'
+export const GLOBAL_FISH_KEY = 'chatVoice.fishApiKey'
+const FAVORITE_VOICES_BACKUP_FILE = 'chat-voice-favorite-voices.json'
+const FISH_AUDIO_MODEL_URL = 'https://api.fish.audio/model'
 
-const GEMINI_VOICES: CatalogVoice[] = [
-  'Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr',
-  'Autonoe', 'Callirrhoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
-  'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
-  'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
-  'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
-].map((name) => ({
-  id: name,
-  name,
-  provider: 'gemini' as const,
-  description: 'Gemini prebuilt voice',
-}))
-
-const OPENAI_VOICES: CatalogVoice[] = [
-  'alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse',
-].map((name) => ({
-  id: name,
-  name,
-  provider: 'openai' as const,
-  description: 'OpenAI standard voice',
-}))
-
-const OPENROUTER_VOICES: CatalogVoice[] = [
-  'en_paul_neutral', 'en_claire_neutral', 'alloy', 'coral', 'echo', 'nova', 'onyx', 'sage', 'shimmer',
-].map((name) => ({
-  id: name,
-  name,
-  provider: 'openrouter' as const,
-  description: 'OpenRouter TTS voice',
-}))
+export const FISH_CATALOG_LANGUAGES = [
+  { value: '', label: 'Any language' },
+  { value: 'en', label: 'English' },
+  { value: 'zh', label: 'Chinese' },
+  { value: 'ja', label: 'Japanese' },
+  { value: 'ko', label: 'Korean' },
+  { value: 'es', label: 'Spanish' },
+  { value: 'fr', label: 'French' },
+  { value: 'de', label: 'German' },
+  { value: 'pt', label: 'Portuguese' },
+  { value: 'ru', label: 'Russian' },
+  { value: 'it', label: 'Italian' },
+  { value: 'ar', label: 'Arabic' },
+  { value: 'hi', label: 'Hindi' },
+  { value: 'vi', label: 'Vietnamese' },
+  { value: 'th', label: 'Thai' },
+  { value: 'id', label: 'Indonesian' },
+] as const
 
 export function filterVoices(voices: CatalogVoice[], query: string): CatalogVoice[] {
   const q = query.trim().toLowerCase()
@@ -49,72 +64,123 @@ export function filterVoices(voices: CatalogVoice[], query: string): CatalogVoic
   return voices.filter((v) =>
     v.name.toLowerCase().includes(q) ||
     v.id.toLowerCase().includes(q) ||
+    (v.author || '').toLowerCase().includes(q) ||
     (v.description || '').toLowerCase().includes(q) ||
     (v.tags || []).some((t) => t.toLowerCase().includes(q)),
   )
 }
 
-export async function searchVoiceCatalog(
-  provider: TtsProviderId,
-  query: string,
-  config: PluginConfig,
-): Promise<CatalogVoice[]> {
-  if (provider === 'gemini') return filterVoices(GEMINI_VOICES, query)
-  if (provider === 'openai') return filterVoices(OPENAI_VOICES, query)
-  if (provider === 'openrouter') return filterVoices(OPENROUTER_VOICES, query)
+export async function loadFishApiKey(): Promise<string> {
+  try {
+    const raw = await tavo.variable.get(GLOBAL_FISH_KEY, 'global')
+    return typeof raw === 'string' ? raw : ''
+  } catch {
+    return ''
+  }
+}
 
-  if (provider === 'elevenlabs') {
-    const base = (config.baseUrl || 'https://api.elevenlabs.io').replace(/\/+$/, '')
-    const headers: Record<string, string> = {}
-    if (config.apiKey) headers['xi-api-key'] = config.apiKey
-    const res = await fetch(`${base}/v1/voices`, { method: 'GET', headers })
-    if (!res.ok) {
-      throw new Error(`ElevenLabs voices HTTP ${res.status}`)
+export async function saveFishApiKey(key: string): Promise<void> {
+  await tavo.variable.set(GLOBAL_FISH_KEY, key.trim(), 'global')
+}
+
+function extractSampleUrls(rawPayload: unknown): Map<string, string> {
+  const map = new Map<string, string>()
+  const root = rawPayload && typeof rawPayload === 'object' ? (rawPayload as Record<string, any>) : null
+  const list = Array.isArray(root?.items)
+    ? root.items
+    : Array.isArray(root?.data)
+      ? root.data
+      : Array.isArray(root?.models)
+        ? root.models
+        : []
+  for (const item of list) {
+    const id = String(item?._id || item?.id || '')
+    const sample = Array.isArray(item?.samples) ? item.samples[0] : null
+    if (id && typeof sample?.audio === 'string' && sample.audio) {
+      map.set(id, sample.audio)
     }
-    const json = (await res.json()) as { voices?: Array<Record<string, any>> }
-    const list: CatalogVoice[] = (json.voices || []).map((v) => ({
-      id: String(v.voice_id || ''),
-      name: String(v.name || v.voice_id || 'Voice'),
-      provider: 'elevenlabs' as const,
-      description: String(v.labels?.description || v.category || ''),
-      language: typeof v.labels?.accent === 'string' ? v.labels.accent : undefined,
-      previewUrl: typeof v.preview_url === 'string' ? v.preview_url : undefined,
-    })).filter((v) => v.id)
-    return filterVoices(list, query)
+  }
+  return map
+}
+
+function toCatalogVoice(voice: CommunityVoice, previewUrl?: string): CatalogVoice {
+  return {
+    id: voice.id,
+    name: voice.title || voice.id,
+    provider: 'fish',
+    description: voice.description || '',
+    category: voice.category || '',
+    languages: voice.languages || [],
+    language: (voice.languages || []).join(', '),
+    author: voice.author || '',
+    likeCount: voice.likeCount,
+    taskCount: voice.taskCount,
+    licensed: voice.licensed,
+    licensedNote: voice.licensedNote,
+    communityLink: voice.communityLink,
+    tags: voice.tags || [],
+    ...(previewUrl ? { previewUrl } : {}),
+  }
+}
+
+export async function searchFishCommunityCatalog(
+  apiKey: string,
+  query: FishCatalogQuery,
+  baseUrl = '',
+): Promise<FishCatalogResponse> {
+  const key = apiKey.trim()
+  if (!key) {
+    throw new Error('Add your Fish Audio API key in the Catalog tab first.')
   }
 
-  // Fish Audio Community models (https://api.fish.audio/model)
-  const params = new URLSearchParams({
-    page_size: '20',
-    page_number: '1',
-    sort_by: 'score',
+  const params = new URLSearchParams()
+  const title = (query.title ?? '').trim()
+  if (title) params.set('title', title.slice(0, 128))
+  for (const tag of (query.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 8)) {
+    params.append('tag', tag.slice(0, 64))
+  }
+  const lang = (query.language ?? '').trim()
+  if (lang) params.append('language', lang.slice(0, 32))
+
+  const sortBy = query.sortBy === 'task_count' || query.sortBy === 'created_at' ? query.sortBy : 'score'
+  const pageNumber = Math.max(1, Math.round(query.pageNumber ?? 1))
+  const pageSize = Math.min(100, Math.max(1, Math.round(query.pageSize ?? 20)))
+  params.set('sort_by', sortBy)
+  params.set('page_number', String(pageNumber))
+  params.set('page_size', String(pageSize))
+  params.set('self', 'false')
+
+  const endpoint = baseUrl.trim()
+    ? `${baseUrl.replace(/\/+$/, '')}/model`
+    : FISH_AUDIO_MODEL_URL
+  const res = await fetch(`${endpoint}?${params}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${key}` },
   })
-  if (query.trim()) params.set('title', query.trim())
-  const base = (config.baseUrl || 'https://api.fish.audio').replace(/\/+$/, '')
-  const headers: Record<string, string> = {}
-  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`
-  const res = await fetch(`${base}/model?${params}`, { method: 'GET', headers })
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(`Fish Audio rejected the API key (${res.status}).`)
+  }
+  if (res.status === 429) {
+    throw new Error('Fish Audio rate limited the catalog request. Wait a moment and retry.')
+  }
   if (!res.ok) {
     throw new Error(`Fish Audio catalog HTTP ${res.status}`)
   }
-  const json = (await res.json()) as { items?: Array<Record<string, any>> }
-  return (json.items || []).map((item) => {
-    const sample = Array.isArray(item.samples) ? item.samples[0] : undefined
-    const langs = Array.isArray(item.languages) ? item.languages.join(', ') : undefined
-    const tags = Array.isArray(item.tags) ? item.tags.filter((t): t is string => typeof t === 'string') : []
-    return {
-      id: String(item._id || item.id || ''),
-      name: String(item.title || item.name || item._id || 'Voice'),
-      provider: 'fish' as const,
-      description: typeof item.description === 'string' ? item.description.slice(0, 120) : '',
-      language: langs,
-      previewUrl: typeof sample?.audio === 'string' ? sample.audio : undefined,
-      tags,
-    }
-  }).filter((v) => v.id)
-}
 
-const FAVORITE_VOICES_BACKUP_FILE = 'chat-voice-favorite-voices.json'
+  const payload = await res.json()
+  const parsed = readCommunityVoiceList(payload)
+  if (!parsed) {
+    throw new Error('Fish Audio returned an unexpected catalog response.')
+  }
+  const sampleUrls = extractSampleUrls(payload)
+  return {
+    items: parsed.items.map((v) => toCatalogVoice(v, sampleUrls.get(v.id))),
+    total: parsed.total,
+    hasMore: parsed.hasMore,
+    pageNumber,
+  }
+}
 
 export async function loadFavoriteVoices(): Promise<CatalogVoice[]> {
   try {

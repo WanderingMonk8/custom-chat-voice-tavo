@@ -85,20 +85,31 @@
           <button id="cv-cat-mode-browse" class="cv-subtab is-active" type="button" data-i18n="ui.catalogBrowse">Browse</button>
           <button id="cv-cat-mode-favs" class="cv-subtab" type="button" data-i18n="ui.catalogFavorites">Favorites</button>
         </div>
-        <div class="cv-controls-row">
-          <select id="cv-cat-provider" class="cv-input cv-select">
-            <option value="fish" data-i18n="providers.fish">Fish Audio</option>
-            <option value="elevenlabs" data-i18n="providers.elevenlabs">ElevenLabs</option>
-            <option value="gemini" data-i18n="providers.gemini">Google Gemini TTS</option>
-            <option value="openrouter" data-i18n="providers.openrouter">OpenRouter TTS</option>
-            <option value="openai" data-i18n="providers.openai">OpenAI-Compatible TTS</option>
-          </select>
-        </div>
-        <div class="cv-controls-row">
-          <input id="cv-cat-query" class="cv-input" type="text" placeholder="Search voices...">
-          <button id="cv-cat-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+        <div id="cv-cat-toolbar" class="cv-list">
+          <label class="cv-field">
+            <span class="cv-field-label" data-i18n="ui.fishKeyLabel">Fish Audio API Key</span>
+            <input id="cv-cat-key" class="cv-input" type="password" placeholder="Paste Fish Audio API key">
+          </label>
+          <div class="cv-controls-row">
+            <input id="cv-cat-query" class="cv-input" type="text" placeholder="Search Fish voices...">
+            <button id="cv-cat-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+          </div>
+          <div class="cv-controls-row">
+            <select id="cv-cat-sort" class="cv-input cv-select">
+              <option value="score" data-i18n="ui.sortScore">Top score</option>
+              <option value="task_count" data-i18n="ui.sortUsage">Most used</option>
+              <option value="created_at" data-i18n="ui.sortNewest">Newest</option>
+            </select>
+            <select id="cv-cat-lang" class="cv-input cv-select"></select>
+          </div>
+          <input id="cv-cat-tags" class="cv-input" type="text" placeholder="Tags (comma-separated, e.g. female, calm)">
         </div>
         <div id="cv-cat-list" class="cv-list"></div>
+        <div id="cv-cat-pager" class="cv-controls-row" style="display:none; align-items:center;">
+          <button id="cv-cat-prev" class="cv-btn cv-btn-compact" type="button" data-i18n="ui.prevPage">Prev</button>
+          <span id="cv-cat-page-info" class="cv-card-meta" style="flex:1; text-align:center;">Page 1</span>
+          <button id="cv-cat-next" class="cv-btn cv-btn-compact" type="button" data-i18n="ui.nextPage">Next</button>
+        </div>
       </div>
 
       <div class="cv-pane" data-pane="sound">

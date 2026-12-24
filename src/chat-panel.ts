@@ -21,9 +21,12 @@ import {
 } from './speaker-service'
 import { translate } from './i18n'
 import {
+  FISH_CATALOG_LANGUAGES,
   loadFavoriteVoices,
+  loadFishApiKey,
   saveFavoriteVoices,
-  searchVoiceCatalog,
+  saveFishApiKey,
+  searchFishCommunityCatalog,
   type CatalogVoice,
 } from './voice-catalog'
 import {
@@ -48,7 +51,6 @@ import {
   type SoundSettings,
 } from './sound-service'
 import type { FreesoundSearchResult } from './engine/freesound'
-import type { TtsProviderId } from './config'
 
 interface FabPosition {
   left: number
@@ -87,10 +89,18 @@ function mount() {
   // Catalog elements
   const catBrowseBtn = document.getElementById('cv-cat-mode-browse')
   const catFavsBtn = document.getElementById('cv-cat-mode-favs')
-  const catProviderSel = document.getElementById('cv-cat-provider') as HTMLSelectElement | null
+  const catToolbar = document.getElementById('cv-cat-toolbar')
+  const catKeyInput = document.getElementById('cv-cat-key') as HTMLInputElement | null
   const catQueryInput = document.getElementById('cv-cat-query') as HTMLInputElement | null
+  const catSortSel = document.getElementById('cv-cat-sort') as HTMLSelectElement | null
+  const catLangSel = document.getElementById('cv-cat-lang') as HTMLSelectElement | null
+  const catTagsInput = document.getElementById('cv-cat-tags') as HTMLInputElement | null
   const catSearchBtn = document.getElementById('cv-cat-search') as HTMLButtonElement | null
   const catListEl = document.getElementById('cv-cat-list')
+  const catPager = document.getElementById('cv-cat-pager')
+  const catPrevBtn = document.getElementById('cv-cat-prev') as HTMLButtonElement | null
+  const catNextBtn = document.getElementById('cv-cat-next') as HTMLButtonElement | null
+  const catPageInfo = document.getElementById('cv-cat-page-info')
 
   // Sound elements
   const sndEffectsTabBtn = document.getElementById('cv-snd-mode-effects')
@@ -128,6 +138,9 @@ function mount() {
 
   let catalogMode: 'browse' | 'favs' = 'browse'
   let catalogResults: CatalogVoice[] = []
+  let catalogPage = 1
+  let catalogTotal = 0
+  let catalogHasMore = false
   let favoriteVoices: CatalogVoice[] = []
 
   let soundMode: 'effects' | 'favs' | 'search' = 'effects'
@@ -158,7 +171,9 @@ function mount() {
     if (userInput) {
       userInput.placeholder = t('ui.voicePlaceholder', 'Voice ID / name')
     }
-    if (catQueryInput) catQueryInput.placeholder = t('ui.catalogPlaceholder', 'Search voices...')
+    if (catQueryInput) catQueryInput.placeholder = t('ui.catalogPlaceholder', 'Search Fish voices...')
+    if (catKeyInput) catKeyInput.placeholder = t('ui.fishKeyPlaceholder', 'Paste Fish Audio API key')
+    if (catTagsInput) catTagsInput.placeholder = t('ui.tagsPlaceholder', 'Tags (comma-separated, e.g. female, calm)')
     if (sndQueryInput) sndQueryInput.placeholder = t('ui.soundPlaceholder', 'Search sounds (e.g. rain, fireplace)...')
     if (sndKeyInput) sndKeyInput.placeholder = t('ui.freesoundKeyPlaceholder', 'Paste Freesound API key')
     renderProgress(lastProgress)
@@ -324,14 +339,26 @@ function mount() {
 
   const renderCatalog = () => {
     if (!catListEl) return
+    if (catToolbar) catToolbar.style.display = catalogMode === 'browse' ? '' : 'none'
     catListEl.innerHTML = ''
     const items = catalogMode === 'favs' ? favoriteVoices : catalogResults
+    if (catPager) {
+      const showPager = catalogMode === 'browse' && items.length > 0
+      catPager.style.display = showPager ? 'flex' : 'none'
+      if (catPrevBtn) catPrevBtn.disabled = catalogPage <= 1
+      if (catNextBtn) catNextBtn.disabled = !catalogHasMore
+      if (catPageInfo) {
+        catPageInfo.textContent = catalogTotal > 0
+          ? `Page ${catalogPage} · ${catalogTotal} total`
+          : `Page ${catalogPage}`
+      }
+    }
     if (!items.length) {
       const empty = document.createElement('div')
       empty.className = 'cv-empty'
       empty.textContent = catalogMode === 'favs'
         ? t('ui.noFavoriteVoices', 'No favorite voices saved yet.')
-        : t('ui.noCatalog', 'Click Search to browse voices from the selected provider.')
+        : t('ui.noCatalog', 'Enter your Fish Audio API key and click Search to browse the community library.')
       catListEl.appendChild(empty)
       return
     }
@@ -348,14 +375,14 @@ function mount() {
       title.textContent = v.name
       title.title = `${v.name} (${v.id})`
 
-      const isFav = favoriteVoices.some((f) => f.id === v.id && f.provider === v.provider)
+      const isFav = favoriteVoices.some((f) => f.id === v.id)
       const favBtn = document.createElement('button')
       favBtn.type = 'button'
       favBtn.className = `cv-mini-btn${isFav ? ' is-fav' : ''}`
       favBtn.textContent = isFav ? '★' : '☆'
       favBtn.addEventListener('click', () => {
         if (isFav) {
-          favoriteVoices = favoriteVoices.filter((f) => !(f.id === v.id && f.provider === v.provider))
+          favoriteVoices = favoriteVoices.filter((f) => f.id !== v.id)
         } else {
           favoriteVoices.unshift(v)
         }
@@ -379,9 +406,37 @@ function mount() {
       }
       top.appendChild(favBtn)
 
+      card.appendChild(top)
+
+      const statsParts = [
+        v.author ? `by ${v.author}` : '',
+        v.language || '',
+        typeof v.likeCount === 'number' ? `♥ ${v.likeCount}` : '',
+        typeof v.taskCount === 'number' ? `▶ ${v.taskCount}` : '',
+      ].filter(Boolean)
       const meta = document.createElement('div')
       meta.className = 'cv-card-meta'
-      meta.textContent = [v.provider, v.language, v.id].filter(Boolean).join(' · ')
+      meta.textContent = statsParts.join(' · ') || v.id
+      card.appendChild(meta)
+
+      if (v.description) {
+        const desc = document.createElement('div')
+        desc.className = 'cv-card-desc'
+        desc.textContent = v.description
+        card.appendChild(desc)
+      }
+
+      if (v.tags && v.tags.length > 0) {
+        const tagsWrap = document.createElement('div')
+        tagsWrap.className = 'cv-tags'
+        for (const tag of v.tags.slice(0, 6)) {
+          const chip = document.createElement('span')
+          chip.className = 'cv-tag'
+          chip.textContent = tag
+          tagsWrap.appendChild(chip)
+        }
+        card.appendChild(tagsWrap)
+      }
 
       const assignSel = document.createElement('select')
       assignSel.className = 'cv-input cv-select'
@@ -451,8 +506,6 @@ function mount() {
         assignSel.value = ''
       })
 
-      card.appendChild(top)
-      card.appendChild(meta)
       card.appendChild(assignSel)
       catListEl.appendChild(card)
     }
@@ -713,19 +766,43 @@ function mount() {
     }
   }
 
-  const runCatalogSearch = async () => {
+  const runCatalogSearch = async (page = 1) => {
     if (!catSearchBtn) return
     catSearchBtn.disabled = true
     catSearchBtn.textContent = t('ui.searching', 'Searching...')
     try {
       const cfg = readPluginConfig()
-      const provider = (catProviderSel?.value || cfg.provider) as TtsProviderId
-      catalogResults = await searchVoiceCatalog(provider, catQueryInput?.value || '', cfg)
+      const key = (catKeyInput?.value?.trim() || (cfg.provider === 'fish' ? cfg.apiKey : '')).trim()
+      if (catKeyInput?.value?.trim()) {
+        await saveFishApiKey(catKeyInput.value.trim()).catch(() => undefined)
+      }
+      const tags = (catTagsInput?.value || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      const sortRaw = catSortSel?.value || 'score'
+      const sortBy = sortRaw === 'task_count' || sortRaw === 'created_at' ? sortRaw : 'score'
+      const res = await searchFishCommunityCatalog(
+        key,
+        {
+          title: catQueryInput?.value || '',
+          tags,
+          language: catLangSel?.value || '',
+          sortBy,
+          pageNumber: page,
+          pageSize: 20,
+        },
+        cfg.provider === 'fish' ? cfg.baseUrl : '',
+      )
+      catalogResults = res.items
+      catalogPage = res.pageNumber
+      catalogTotal = res.total
+      catalogHasMore = res.hasMore
       catalogMode = 'browse'
       catBrowseBtn?.classList.add('is-active')
       catFavsBtn?.classList.remove('is-active')
       renderCatalog()
-      pushDebug(`Catalog search (${provider}): ${catalogResults.length} voice(s).`)
+      pushDebug(`Fish catalog page ${catalogPage}: ${catalogResults.length}/${catalogTotal} voice(s).`)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       pushDebug(`Catalog search failed: ${msg}`)
@@ -1165,9 +1242,27 @@ function mount() {
     catBrowseBtn?.classList.remove('is-active')
     renderCatalog()
   })
-  catSearchBtn?.addEventListener('click', () => void runCatalogSearch())
+  catSearchBtn?.addEventListener('click', () => void runCatalogSearch(1))
+  catPrevBtn?.addEventListener('click', () => {
+    if (catalogPage > 1) void runCatalogSearch(catalogPage - 1)
+  })
+  catNextBtn?.addEventListener('click', () => {
+    if (catalogHasMore) void runCatalogSearch(catalogPage + 1)
+  })
+  catKeyInput?.addEventListener('change', () => {
+    void saveFishApiKey(catKeyInput.value).catch(() => undefined)
+  })
   catQueryInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') void runCatalogSearch()
+    if (e.key === 'Enter') void runCatalogSearch(1)
+  })
+  catTagsInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void runCatalogSearch(1)
+  })
+  catSortSel?.addEventListener('change', () => {
+    if (catalogResults.length > 0) void runCatalogSearch(1)
+  })
+  catLangSel?.addEventListener('change', () => {
+    if (catalogResults.length > 0) void runCatalogSearch(1)
   })
 
   // Sound listeners
@@ -1241,7 +1336,18 @@ function mount() {
   // Load persisted catalog & sound preferences
   const hydrateExtras = async () => {
     const cfg = readPluginConfig()
-    if (catProviderSel) catProviderSel.value = cfg.provider
+    if (catLangSel && !catLangSel.options.length) {
+      for (const lang of FISH_CATALOG_LANGUAGES) {
+        const opt = document.createElement('option')
+        opt.value = lang.value
+        opt.textContent = lang.label
+        catLangSel.appendChild(opt)
+      }
+    }
+    const savedFishKey = await loadFishApiKey()
+    if (catKeyInput) {
+      catKeyInput.value = savedFishKey || (cfg.provider === 'fish' ? cfg.apiKey : '')
+    }
     favoriteVoices = await loadFavoriteVoices()
     globalVoices = await loadGlobalVoices()
     favoriteSounds = await loadFavoriteSounds()
