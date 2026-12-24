@@ -17,6 +17,26 @@ import {
   scanActiveCardCast,
 } from './speaker-service'
 import { translate } from './i18n'
+import {
+  loadFavoriteVoices,
+  saveFavoriteVoices,
+  searchVoiceCatalog,
+  type CatalogVoice,
+} from './voice-catalog'
+import {
+  cacheSoundPreview,
+  loadFavoriteSounds,
+  loadFreesoundKey,
+  loadSfxVolume,
+  saveFavoriteSounds,
+  saveFreesoundKey,
+  saveSfxVolume,
+  searchFreesound,
+  SoundPreviewPlayer,
+  type FavoriteSound,
+} from './sound-service'
+import type { FreesoundSearchResult } from './engine/freesound'
+import type { TtsProviderId } from './config'
 
 interface FabPosition {
   left: number
@@ -47,14 +67,43 @@ function mount() {
   const progressFill = document.getElementById('cv-progress-fill') as HTMLElement | null
   const detailEl = document.getElementById('cv-detail')
 
+  // Catalog elements
+  const catBrowseBtn = document.getElementById('cv-cat-mode-browse')
+  const catFavsBtn = document.getElementById('cv-cat-mode-favs')
+  const catProviderSel = document.getElementById('cv-cat-provider') as HTMLSelectElement | null
+  const catQueryInput = document.getElementById('cv-cat-query') as HTMLInputElement | null
+  const catSearchBtn = document.getElementById('cv-cat-search') as HTMLButtonElement | null
+  const catListEl = document.getElementById('cv-cat-list')
+
+  // Sound elements
+  const sndSearchTabBtn = document.getElementById('cv-snd-mode-search')
+  const sndFavsTabBtn = document.getElementById('cv-snd-mode-favs')
+  const sndKeyInput = document.getElementById('cv-snd-key') as HTMLInputElement | null
+  const sndVolInput = document.getElementById('cv-snd-vol') as HTMLInputElement | null
+  const sndVolVal = document.getElementById('cv-snd-vol-val')
+  const sndQueryInput = document.getElementById('cv-snd-query') as HTMLInputElement | null
+  const sndSearchBtn = document.getElementById('cv-snd-search') as HTMLButtonElement | null
+  const sndStopBtn = document.getElementById('cv-snd-stop')
+  const sndListEl = document.getElementById('cv-snd-list')
+
   if (!root || !fab) return
 
   const player = new ChatVoiceAudioPlayer()
+  const soundPlayer = new SoundPreviewPlayer()
   let state: ChatVoiceState = { narratorVoice: '', cast: [] }
   let saved: SavedRecordingEntry[] = []
   let debugEntries: string[] = []
   let activeChatId = ''
   let lastProgress: PlaybackProgress = { status: 'idle', currentSegment: 0, totalSegments: 0 }
+
+  let catalogMode: 'browse' | 'favs' = 'browse'
+  let catalogResults: CatalogVoice[] = []
+  let favoriteVoices: CatalogVoice[] = []
+
+  let soundMode: 'search' | 'favs' = 'search'
+  let soundResults: FreesoundSearchResult[] = []
+  let favoriteSounds: FavoriteSound[] = []
+  let sfxVolume = 0.35
 
   const pushDebug = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString()}] ${line}`
@@ -74,8 +123,13 @@ function mount() {
     if (narratorInput) {
       narratorInput.placeholder = t('ui.voicePlaceholder', 'Voice ID / name')
     }
+    if (catQueryInput) catQueryInput.placeholder = t('ui.catalogPlaceholder', 'Search voices...')
+    if (sndQueryInput) sndQueryInput.placeholder = t('ui.soundPlaceholder', 'Search sounds (e.g. rain, fireplace)...')
+    if (sndKeyInput) sndKeyInput.placeholder = t('ui.freesoundKeyPlaceholder', 'Paste Freesound API key')
     renderProgress(lastProgress)
     renderCast()
+    renderCatalog()
+    renderSounds()
     renderSaved()
     renderDebug()
   }
@@ -159,6 +213,276 @@ function mount() {
       card.appendChild(topRow)
       card.appendChild(voiceInput)
       castListEl.appendChild(card)
+    }
+  }
+
+  const renderCatalog = () => {
+    if (!catListEl) return
+    catListEl.innerHTML = ''
+    const items = catalogMode === 'favs' ? favoriteVoices : catalogResults
+    if (!items.length) {
+      const empty = document.createElement('div')
+      empty.className = 'cv-empty'
+      empty.textContent = catalogMode === 'favs'
+        ? t('ui.noFavoriteVoices', 'No favorite voices saved yet.')
+        : t('ui.noCatalog', 'Click Search to browse voices from the selected provider.')
+      catListEl.appendChild(empty)
+      return
+    }
+
+    for (const v of items) {
+      const card = document.createElement('div')
+      card.className = 'cv-card'
+
+      const top = document.createElement('div')
+      top.className = 'cv-card-row'
+
+      const title = document.createElement('div')
+      title.className = 'cv-card-title'
+      title.textContent = v.name
+      title.title = `${v.name} (${v.id})`
+
+      const isFav = favoriteVoices.some((f) => f.id === v.id && f.provider === v.provider)
+      const favBtn = document.createElement('button')
+      favBtn.type = 'button'
+      favBtn.className = `cv-mini-btn${isFav ? ' is-fav' : ''}`
+      favBtn.textContent = isFav ? '★' : '☆'
+      favBtn.addEventListener('click', () => {
+        if (isFav) {
+          favoriteVoices = favoriteVoices.filter((f) => !(f.id === v.id && f.provider === v.provider))
+        } else {
+          favoriteVoices.unshift(v)
+        }
+        void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
+        renderCatalog()
+      })
+
+      top.appendChild(title)
+      if (v.previewUrl) {
+        const playBtn = document.createElement('button')
+        playBtn.type = 'button'
+        playBtn.className = 'cv-mini-btn'
+        playBtn.textContent = '▶'
+        playBtn.addEventListener('click', () => {
+          void soundPlayer.playUrl(v.previewUrl!, -Math.abs(hashCode(v.id)), 0.85, false).catch((err) => {
+            pushDebug(`Voice preview failed: ${err instanceof Error ? err.message : String(err)}`)
+          })
+        })
+        top.appendChild(playBtn)
+      }
+      top.appendChild(favBtn)
+
+      const meta = document.createElement('div')
+      meta.className = 'cv-card-meta'
+      meta.textContent = [v.provider, v.language, v.id].filter(Boolean).join(' · ')
+
+      const assignSel = document.createElement('select')
+      assignSel.className = 'cv-input cv-select'
+      const placeholderOpt = document.createElement('option')
+      placeholderOpt.value = ''
+      placeholderOpt.textContent = t('ui.assignTo', 'Assign to...')
+      assignSel.appendChild(placeholderOpt)
+
+      const narOpt = document.createElement('option')
+      narOpt.value = '__narrator__'
+      narOpt.textContent = t('ui.narratorLabel', 'Narrator')
+      assignSel.appendChild(narOpt)
+
+      for (const m of state.cast) {
+        const opt = document.createElement('option')
+        opt.value = m.id
+        opt.textContent = m.name
+        assignSel.appendChild(opt)
+      }
+
+      assignSel.addEventListener('change', () => {
+        const target = assignSel.value
+        if (!target) return
+        if (target === '__narrator__') {
+          state.narratorVoice = v.id
+          void persistState()
+          renderCast()
+          tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to Narrator.`, {
+            voice: v.name,
+            target: t('ui.narratorLabel', 'Narrator'),
+          }))
+        } else {
+          const member = state.cast.find((m) => m.id === target)
+          if (member) {
+            member.voice = v.id
+            void persistState()
+            renderCast()
+            tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to ${member.name}.`, {
+              voice: v.name,
+              target: member.name,
+            }))
+          }
+        }
+        assignSel.value = ''
+      })
+
+      card.appendChild(top)
+      card.appendChild(meta)
+      card.appendChild(assignSel)
+      catListEl.appendChild(card)
+    }
+  }
+
+  const hashCode = (str: string): number => {
+    let h = 0
+    for (let i = 0; i < str.length; i += 1) {
+      h = (h * 31 + str.charCodeAt(i)) | 0
+    }
+    return h || 1
+  }
+
+  const renderSounds = () => {
+    if (!sndListEl) return
+    sndListEl.innerHTML = ''
+    const items = soundMode === 'favs' ? favoriteSounds : soundResults
+    if (!items.length) {
+      const empty = document.createElement('div')
+      empty.className = 'cv-empty'
+      empty.textContent = soundMode === 'favs'
+        ? t('ui.noFavoriteSounds', 'No saved sounds yet. Star a search result to cache it locally.')
+        : t('ui.noSounds', 'Enter your Freesound API key and click Search.')
+      sndListEl.appendChild(empty)
+      return
+    }
+
+    for (const s of items) {
+      const fav = favoriteSounds.find((f) => f.id === s.id)
+      const card = document.createElement('div')
+      card.className = 'cv-card'
+
+      const top = document.createElement('div')
+      top.className = 'cv-card-row'
+
+      const title = document.createElement('div')
+      title.className = 'cv-card-title'
+      title.textContent = s.name
+      title.title = s.name
+
+      const playBtn = document.createElement('button')
+      playBtn.type = 'button'
+      playBtn.className = 'cv-mini-btn'
+      playBtn.textContent = '▶'
+      playBtn.addEventListener('click', () => {
+        const playPromise = fav?.cachedPath
+          ? soundPlayer.playCached(fav.cachedPath, s.id, sfxVolume, false)
+          : s.previewUrl
+            ? soundPlayer.playUrl(s.previewUrl, s.id, sfxVolume, false)
+            : Promise.resolve()
+        void playPromise.catch((err) => {
+          pushDebug(`Sound preview failed: ${err instanceof Error ? err.message : String(err)}`)
+        })
+      })
+
+      const loopBtn = document.createElement('button')
+      loopBtn.type = 'button'
+      loopBtn.className = 'cv-mini-btn'
+      loopBtn.textContent = t('ui.loopLabel', 'Loop')
+      loopBtn.addEventListener('click', () => {
+        const playPromise = fav?.cachedPath
+          ? soundPlayer.playCached(fav.cachedPath, s.id, sfxVolume, true)
+          : s.previewUrl
+            ? soundPlayer.playUrl(s.previewUrl, s.id, sfxVolume, true)
+            : Promise.resolve()
+        void playPromise.catch((err) => {
+          pushDebug(`Sound loop failed: ${err instanceof Error ? err.message : String(err)}`)
+        })
+      })
+
+      const favBtn = document.createElement('button')
+      favBtn.type = 'button'
+      favBtn.className = `cv-mini-btn${fav ? ' is-fav' : ''}`
+      favBtn.textContent = fav ? '★' : '☆'
+      favBtn.addEventListener('click', async () => {
+        if (fav) {
+          if (fav.cachedPath) await tavo.file.delete(fav.cachedPath, { scope: 'global' }).catch(() => undefined)
+          favoriteSounds = favoriteSounds.filter((f) => f.id !== s.id)
+          await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+          renderSounds()
+        } else {
+          let cachedPath: string | undefined
+          try {
+            cachedPath = await cacheSoundPreview(s)
+          } catch (err) {
+            pushDebug(`Sound cache failed (saving metadata only): ${err instanceof Error ? err.message : String(err)}`)
+          }
+          favoriteSounds.unshift({
+            ...s,
+            ...(cachedPath ? { cachedPath } : {}),
+            savedAt: new Date().toISOString(),
+          })
+          await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+          renderSounds()
+        }
+      })
+
+      top.appendChild(title)
+      top.appendChild(playBtn)
+      top.appendChild(loopBtn)
+      top.appendChild(favBtn)
+
+      const meta = document.createElement('div')
+      meta.className = 'cv-card-meta'
+      const parts = [
+        `${Math.round(s.duration * 10) / 10}s`,
+        s.username,
+        fav?.cachedPath ? t('ui.cachedBadge', 'Cached') : '',
+      ].filter(Boolean)
+      meta.textContent = parts.join(' · ')
+
+      card.appendChild(top)
+      card.appendChild(meta)
+      sndListEl.appendChild(card)
+    }
+  }
+
+  const runCatalogSearch = async () => {
+    if (!catSearchBtn) return
+    catSearchBtn.disabled = true
+    catSearchBtn.textContent = t('ui.searching', 'Searching...')
+    try {
+      const cfg = readPluginConfig()
+      const provider = (catProviderSel?.value || cfg.provider) as TtsProviderId
+      catalogResults = await searchVoiceCatalog(provider, catQueryInput?.value || '', cfg)
+      catalogMode = 'browse'
+      catBrowseBtn?.classList.add('is-active')
+      catFavsBtn?.classList.remove('is-active')
+      renderCatalog()
+      pushDebug(`Catalog search (${provider}): ${catalogResults.length} voice(s).`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      pushDebug(`Catalog search failed: ${msg}`)
+      tavo.utils?.toast?.(msg)
+    } finally {
+      catSearchBtn.disabled = false
+      catSearchBtn.textContent = t('ui.search', 'Search')
+    }
+  }
+
+  const runSoundSearch = async () => {
+    if (!sndSearchBtn) return
+    sndSearchBtn.disabled = true
+    sndSearchBtn.textContent = t('ui.searching', 'Searching...')
+    try {
+      const key = sndKeyInput?.value?.trim() || ''
+      await saveFreesoundKey(key)
+      soundResults = await searchFreesound(sndQueryInput?.value || '', key)
+      soundMode = 'search'
+      sndSearchTabBtn?.classList.add('is-active')
+      sndFavsTabBtn?.classList.remove('is-active')
+      renderSounds()
+      pushDebug(`Freesound search: ${soundResults.length} sound(s).`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      pushDebug(`Freesound search failed: ${msg}`)
+      tavo.utils?.toast?.(msg)
+    } finally {
+      sndSearchBtn.disabled = false
+      sndSearchBtn.textContent = t('ui.search', 'Search')
     }
   }
 
@@ -486,6 +810,66 @@ function mount() {
     void persistState()
   })
 
+  // Catalog listeners
+  catBrowseBtn?.addEventListener('click', () => {
+    catalogMode = 'browse'
+    catBrowseBtn.classList.add('is-active')
+    catFavsBtn?.classList.remove('is-active')
+    renderCatalog()
+  })
+  catFavsBtn?.addEventListener('click', () => {
+    catalogMode = 'favs'
+    catFavsBtn.classList.add('is-active')
+    catBrowseBtn?.classList.remove('is-active')
+    renderCatalog()
+  })
+  catSearchBtn?.addEventListener('click', () => void runCatalogSearch())
+  catQueryInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void runCatalogSearch()
+  })
+
+  // Sound listeners
+  sndSearchTabBtn?.addEventListener('click', () => {
+    soundMode = 'search'
+    sndSearchTabBtn.classList.add('is-active')
+    sndFavsTabBtn?.classList.remove('is-active')
+    renderSounds()
+  })
+  sndFavsTabBtn?.addEventListener('click', () => {
+    soundMode = 'favs'
+    sndFavsTabBtn.classList.add('is-active')
+    sndSearchTabBtn?.classList.remove('is-active')
+    renderSounds()
+  })
+  sndKeyInput?.addEventListener('change', () => {
+    void saveFreesoundKey(sndKeyInput.value).catch(() => undefined)
+  })
+  sndVolInput?.addEventListener('input', () => {
+    const pct = Number(sndVolInput.value)
+    sfxVolume = Math.max(0, Math.min(1, pct / 100))
+    if (sndVolVal) sndVolVal.textContent = `${pct}%`
+    void saveSfxVolume(sfxVolume).catch(() => undefined)
+  })
+  sndSearchBtn?.addEventListener('click', () => void runSoundSearch())
+  sndQueryInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void runSoundSearch()
+  })
+  sndStopBtn?.addEventListener('click', () => soundPlayer.stop())
+
+  // Load persisted catalog & sound preferences
+  const hydrateExtras = async () => {
+    const cfg = readPluginConfig()
+    if (catProviderSel) catProviderSel.value = cfg.provider
+    favoriteVoices = await loadFavoriteVoices()
+    favoriteSounds = await loadFavoriteSounds()
+    sfxVolume = await loadSfxVolume()
+    if (sndVolInput) sndVolInput.value = String(Math.round(sfxVolume * 100))
+    if (sndVolVal) sndVolVal.textContent = `${Math.round(sfxVolume * 100)}%`
+    if (sndKeyInput) sndKeyInput.value = await loadFreesoundKey()
+    renderCatalog()
+    renderSounds()
+  }
+
   // ---- Wire custom events from entry.ts ----
   tavo.plugin.on('cv-open-panel', (data: { tab?: string }) => {
     setOpen(true)
@@ -512,6 +896,7 @@ function mount() {
   void loadFabPos()
   void refreshChatState()
   void refreshSaved()
+  void hydrateExtras()
 }
 
 if (document.readyState === 'loading') {

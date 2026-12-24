@@ -6,6 +6,7 @@ import type { ChatVoiceState, PluginConfig } from './config.ts'
 import { translate } from './i18n.ts'
 import enCatalog from '../plugin/locales/en.json'
 import zhCNCatalog from '../plugin/locales/zh-CN.json'
+import { filterVoices } from './voice-catalog.ts'
 
 const baseConfig: PluginConfig = {
   uiLanguage: 'system',
@@ -141,4 +142,14 @@ test('translate resolves explicit zh-CN/en overrides and interpolates params', (
     translate('ui.scanSuccessToast', 'fallback', { count: 3 }, 'zh-CN'),
     'Chat Voice：共识别到 3 个角色。',
   )
+})
+
+test('filterVoices matches by name, id, description, or tag case-insensitively', () => {
+  const sample = [
+    { id: 'v1', name: 'Warm Narrator', provider: 'fish' as const, tags: ['calm', 'story'] },
+    { id: 'v2', name: 'Bright Hero', provider: 'elevenlabs' as const, description: 'Energetic voice' },
+  ]
+  assert.equal(filterVoices(sample, 'story').length, 1)
+  assert.equal(filterVoices(sample, 'energetic')[0].id, 'v2')
+  assert.equal(filterVoices(sample, '').length, 2)
 })

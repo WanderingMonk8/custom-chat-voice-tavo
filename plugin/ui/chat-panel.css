@@ -61,8 +61,8 @@
   position: fixed;
   right: max(12px, env(safe-area-inset-right));
   bottom: max(150px, calc(env(safe-area-inset-bottom) + 138px));
-  width: min(340px, calc(100vw - 24px));
-  max-height: min(500px, calc(100vh - 190px));
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(540px, calc(100vh - 190px));
   display: none;
   flex-direction: column;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -124,22 +124,102 @@
 .cv-icon-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
 
 .cv-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  display: flex;
+  gap: 3px;
   padding: 8px 10px 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
+.cv-tabs::-webkit-scrollbar { display: none; }
+
 .cv-tab {
+  flex: 1 0 auto;
   border: none;
   border-radius: 8px;
   background: transparent;
   color: #9ca3af;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
-  padding: 6px 4px;
+  padding: 6px 8px;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.cv-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 3px;
+  border-radius: 9px;
+}
+
+.cv-subtab {
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #9ca3af;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.cv-subtab.is-active {
+  background: rgba(99, 102, 241, 0.28);
+  color: #eef2ff;
+}
+
+.cv-btn-compact {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+}
+
+.cv-select {
+  cursor: pointer;
+}
+
+.cv-slider {
+  width: 100%;
+  accent-color: #6366f1;
+}
+
+.cv-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f3f4f6;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-card-meta {
+  font-size: 11px;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-mini-btn {
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.cv-mini-btn.is-fav {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.12);
 }
 
 .cv-tab.is-active {

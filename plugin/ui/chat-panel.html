@@ -23,6 +23,8 @@
     <nav class="cv-tabs" role="tablist">
       <button class="cv-tab is-active" data-tab="playback" type="button" data-i18n="ui.tabPlayback">Playback</button>
       <button class="cv-tab" data-tab="cast" type="button" data-i18n="ui.tabCast">Cast</button>
+      <button class="cv-tab" data-tab="catalog" type="button" data-i18n="ui.tabCatalog">Catalog</button>
+      <button class="cv-tab" data-tab="sound" type="button" data-i18n="ui.tabSound">Sound</button>
       <button class="cv-tab" data-tab="saved" type="button" data-i18n="ui.tabSaved">Saved</button>
       <button class="cv-tab" data-tab="debug" type="button" data-i18n="ui.tabDebug">Debug</button>
     </nav>
@@ -58,6 +60,50 @@
           <input id="cv-narrator-voice" class="cv-input" type="text" placeholder="Voice ID / name">
         </label>
         <div id="cv-cast-list" class="cv-list"></div>
+      </div>
+
+      <div class="cv-pane" data-pane="catalog">
+        <div class="cv-subtabs">
+          <button id="cv-cat-mode-browse" class="cv-subtab is-active" type="button" data-i18n="ui.catalogBrowse">Browse</button>
+          <button id="cv-cat-mode-favs" class="cv-subtab" type="button" data-i18n="ui.catalogFavorites">Favorites</button>
+        </div>
+        <div class="cv-controls-row">
+          <select id="cv-cat-provider" class="cv-input cv-select">
+            <option value="fish" data-i18n="providers.fish">Fish Audio</option>
+            <option value="elevenlabs" data-i18n="providers.elevenlabs">ElevenLabs</option>
+            <option value="gemini" data-i18n="providers.gemini">Google Gemini TTS</option>
+            <option value="openrouter" data-i18n="providers.openrouter">OpenRouter TTS</option>
+            <option value="openai" data-i18n="providers.openai">OpenAI-Compatible TTS</option>
+          </select>
+        </div>
+        <div class="cv-controls-row">
+          <input id="cv-cat-query" class="cv-input" type="text" placeholder="Search voices...">
+          <button id="cv-cat-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+        </div>
+        <div id="cv-cat-list" class="cv-list"></div>
+      </div>
+
+      <div class="cv-pane" data-pane="sound">
+        <div class="cv-subtabs">
+          <button id="cv-snd-mode-search" class="cv-subtab is-active" type="button" data-i18n="ui.soundSearch">Freesound</button>
+          <button id="cv-snd-mode-favs" class="cv-subtab" type="button" data-i18n="ui.soundLibrary">Library</button>
+        </div>
+        <label class="cv-field">
+          <span class="cv-field-label" data-i18n="ui.freesoundKeyLabel">Freesound API Key</span>
+          <input id="cv-snd-key" class="cv-input" type="password" placeholder="Paste Freesound API key">
+        </label>
+        <label class="cv-field">
+          <span class="cv-field-label"><span data-i18n="ui.sfxVolumeLabel">SFX Volume</span>: <strong id="cv-snd-vol-val">35%</strong></span>
+          <input id="cv-snd-vol" class="cv-slider" type="range" min="0" max="100" step="5" value="35">
+        </label>
+        <div class="cv-controls-row">
+          <input id="cv-snd-query" class="cv-input" type="text" placeholder="Search sounds (e.g. rain, fireplace)...">
+          <button id="cv-snd-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+        </div>
+        <div class="cv-footer-actions">
+          <button id="cv-snd-stop" class="cv-link-btn" type="button" data-i18n="ui.stopSound">Stop Sound</button>
+        </div>
+        <div id="cv-snd-list" class="cv-list"></div>
       </div>
 
       <div class="cv-pane" data-pane="saved">
