@@ -1,0 +1,77 @@
+{
+  "plugin": {
+    "name": "Chat Voice",
+    "description": "Multi-speaker AI roleplay TTS with automatic card-cast detection, Jev speaker attribution, vocal tags, dynamic concurrency, 429 rate-limit pacing, and RMS loudness normalization. Uses direct BYOK HTTP + Web Audio (Route B).",
+    "releaseNotes": "Initial Tavo port of WanderingMonk8/custom_voice (Route B BYOK Web Audio engine)."
+  },
+  "actions": {
+    "openPanel": "Open Chat Voice",
+    "scanCast": "Scan Card Cast",
+    "playLast": "Chat Voice"
+  },
+  "providers": {
+    "openai": "OpenAI-Compatible TTS",
+    "elevenlabs": "ElevenLabs",
+    "fish": "Fish Audio (S2)",
+    "gemini": "Google Gemini TTS"
+  },
+  "vocalTagModes": {
+    "off": "Off",
+    "gemini": "Gemini (square brackets)",
+    "gemini38": "Gemini 3.8 (angle brackets)",
+    "fish_s2": "Fish S2"
+  },
+  "settings": {
+    "sectionProvider": "TTS Provider (BYOK)",
+    "corsInfo": "Direct browser requests depend on provider CORS headers. API keys are stored in Tavo plugin settings (not an encrypted enclave).",
+    "provider": "TTS Provider",
+    "baseUrl": "Custom Base URL (optional)",
+    "apiKey": "TTS API Key",
+    "apiKeyPlaceholder": "Paste your provider API key",
+    "model": "Model Override (optional)",
+    "modelPlaceholder": "e.g. tts-1, eleven_v3, s2-pro, gemini-2.5-flash-preview-tts",
+    "narratorVoice": "Default Narrator Voice ID",
+    "narratorVoicePlaceholder": "Voice ID or name used for narration",
+    "sectionFeatures": "Speaker Detection & Playback",
+    "enabled": "Enable Chat Voice",
+    "autoplay": "Auto-play new assistant messages",
+    "autoplayDelaySeconds": "Auto-play delay (seconds)",
+    "useJevDecisions": "Use Tavo Decisions API (Jev) for speaker assignment",
+    "vocalTagMode": "TTS vocal tags",
+    "skippedTrackerTags": "Skipped tracker tags (comma-separated)",
+    "sectionAudio": "Audio Engine & Storage",
+    "prebufferSegments": "Prebuffer segments before playback",
+    "maxConcurrency": "Max synthesis concurrency",
+    "rateLimitBudgetSeconds": "Rate-limit retry budget (seconds)",
+    "normalizeVolume": "RMS voice volume normalization (±6 dB, -1 dBFS)",
+    "saveAudio": "Save completed WAV recordings locally",
+    "maxSavedRecordings": "Max saved recordings",
+    "sectionFreesound": "Diagnostics",
+    "debugLog": "Enable speaker & playback debug log"
+  },
+  "ui": {
+    "title": "Chat Voice",
+    "fabAria": "Open Chat Voice",
+    "tabPlayback": "Playback",
+    "tabCast": "Cast",
+    "tabSaved": "Saved",
+    "tabDebug": "Debug",
+    "playLatest": "Play Latest",
+    "stop": "Stop",
+    "scan": "Scan Card",
+    "scanning": "Scanning...",
+    "addCharacter": "Add Character",
+    "resetFab": "Reset Button Position",
+    "noCast": "No cast yet. Click Scan Card or add a character manually.",
+    "noSaved": "No saved recordings yet. Enable Save completed WAV recordings in plugin settings.",
+    "noDebug": "No debug entries yet.",
+    "narratorLabel": "Narrator",
+    "voicePlaceholder": "Voice ID / name",
+    "aliasPlaceholder": "Name / Alias (slash-separated)",
+    "statusIdle": "Ready",
+    "statusPlaying": "Playing",
+    "statusSynthesizing": "Synthesizing",
+    "statusStopped": "Stopped",
+    "statusError": "Error"
+  }
+}

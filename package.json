@@ -1,0 +1,22 @@
+{
+  "name": "custom-chat-voice-tavo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-speaker AI roleplay TTS plugin for Tavo (Route B: direct BYOK Web Audio), ported from WanderingMonk8/custom_voice.",
+  "scripts": {
+    "icons": "node scripts/generate-icons.mjs",
+    "build": "node scripts/generate-icons.mjs && node scripts/build.mjs",
+    "pack": "npm run build && node scripts/pack.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "cmu-pronouncing-dictionary": "^3.0.0"
+  },
+  "devDependencies": {
+    "archiver": "^7.0.1",
+    "esbuild": "^0.25.10",
+    "typescript": "^5.9.3"
+  }
+}

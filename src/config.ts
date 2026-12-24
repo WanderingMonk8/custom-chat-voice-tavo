@@ -1,0 +1,145 @@
+export type TtsProviderId = 'openai' | 'elevenlabs' | 'fish' | 'gemini'
+export type VocalTagMode = 'off' | 'gemini' | 'gemini38' | 'fish_s2'
+
+export interface PluginConfig {
+  provider: TtsProviderId
+  baseUrl: string
+  apiKey: string
+  model: string
+  narratorVoice: string
+  enabled: boolean
+  autoplay: boolean
+  autoplayDelaySeconds: number
+  useJevDecisions: boolean
+  vocalTagMode: VocalTagMode
+  skippedTrackerTags: string
+  prebufferSegments: number
+  maxConcurrency: number
+  rateLimitBudgetSeconds: number
+  normalizeVolume: boolean
+  saveAudio: boolean
+  maxSavedRecordings: number
+  debugLog: boolean
+}
+
+export interface CastMember {
+  id: string
+  name: string // slash-separated aliases supported, e.g. "Scott / The sergeant"
+  voice: string
+  source: 'card' | 'manual'
+  description?: string
+}
+
+export interface ChatVoiceState {
+  narratorVoice: string
+  cast: CastMember[]
+  lastScannedAt?: string
+}
+
+export interface SavedRecordingEntry {
+  id: string
+  chatId: string
+  messageId: string
+  filePath: string
+  fileName: string
+  createdAt: string
+  speakerCount: number
+  segmentCount: number
+  durationSeconds: number
+  bytes: number
+}
+
+export const CHAT_STATE_KEY = 'chatVoice.state'
+export const GLOBAL_SAVED_KEY = 'chatVoice.savedRecordings'
+export const GLOBAL_FAB_POS_KEY = 'chatVoice.fabPosition'
+
+export function readPluginConfig(): PluginConfig {
+  const raw = tavo.plugin.config.all()
+  const str = (key: string, fallback = '') =>
+    typeof raw[key] === 'string' ? (raw[key] as string).trim() : fallback
+  const bool = (key: string, fallback: boolean) =>
+    typeof raw[key] === 'boolean' ? (raw[key] as boolean) : fallback
+  const num = (key: string, fallback: number, min: number, max: number) => {
+    const val = Number(raw[key])
+    if (!Number.isFinite(val)) return fallback
+    return Math.min(max, Math.max(min, val))
+  }
+
+  const providerRaw = str('provider', 'openai')
+  const provider: TtsProviderId =
+    providerRaw === 'elevenlabs' || providerRaw === 'fish' || providerRaw === 'gemini'
+      ? providerRaw
+      : 'openai'
+
+  const vocalRaw = str('vocalTagMode', 'off')
+  const vocalTagMode: VocalTagMode =
+    vocalRaw === 'gemini' || vocalRaw === 'gemini38' || vocalRaw === 'fish_s2'
+      ? vocalRaw
+      : 'off'
+
+  return {
+    provider,
+    baseUrl: str('baseUrl'),
+    apiKey: str('apiKey'),
+    model: str('model'),
+    narratorVoice: str('narratorVoice'),
+    enabled: bool('enabled', true),
+    autoplay: bool('autoplay', false),
+    autoplayDelaySeconds: num('autoplayDelaySeconds', 0, 0, 30),
+    useJevDecisions: bool('useJevDecisions', true),
+    vocalTagMode,
+    skippedTrackerTags: typeof raw.skippedTrackerTags === 'string' ? raw.skippedTrackerTags : '',
+    prebufferSegments: Math.round(num('prebufferSegments', 2, 1, 8)),
+    maxConcurrency: Math.round(num('maxConcurrency', 4, 1, 6)),
+    rateLimitBudgetSeconds: Math.round(num('rateLimitBudgetSeconds', 60, 0, 3600)),
+    normalizeVolume: bool('normalizeVolume', true),
+    saveAudio: bool('saveAudio', false),
+    maxSavedRecordings: Math.round(num('maxSavedRecordings', 50, 1, 500)),
+    debugLog: bool('debugLog', false),
+  }
+}
+
+export async function loadChatState(): Promise<ChatVoiceState> {
+  try {
+    const stored = (await tavo.variable.get(CHAT_STATE_KEY, { scope: 'chat' })) as
+      | Partial<ChatVoiceState>
+      | null
+    if (stored && typeof stored === 'object') {
+      return {
+        narratorVoice: typeof stored.narratorVoice === 'string' ? stored.narratorVoice : '',
+        cast: Array.isArray(stored.cast)
+          ? stored.cast
+              .filter((item): item is CastMember => Boolean(item && typeof item.name === 'string'))
+              .map((item) => ({
+                id: String(item.id || `member_${Math.random().toString(36).slice(2, 9)}`),
+                name: item.name,
+                voice: typeof item.voice === 'string' ? item.voice : '',
+                source: item.source === 'manual' ? 'manual' : 'card',
+                ...(item.description ? { description: item.description } : {}),
+              }))
+          : [],
+        ...(typeof stored.lastScannedAt === 'string' ? { lastScannedAt: stored.lastScannedAt } : {}),
+      }
+    }
+  } catch {
+    // Fall back to empty state during chat transitions.
+  }
+  return { narratorVoice: '', cast: [] }
+}
+
+export async function saveChatState(state: ChatVoiceState): Promise<void> {
+  await tavo.variable.set(CHAT_STATE_KEY, state, { scope: 'chat' })
+}
+
+export async function loadSavedRecordings(): Promise<SavedRecordingEntry[]> {
+  try {
+    const stored = await tavo.variable.get(GLOBAL_SAVED_KEY, { scope: 'global' })
+    return Array.isArray(stored) ? (stored as SavedRecordingEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+export async function saveSavedRecordings(entries: SavedRecordingEntry[]): Promise<void> {
+  await tavo.variable.set(GLOBAL_SAVED_KEY, entries, { scope: 'global' })
+}

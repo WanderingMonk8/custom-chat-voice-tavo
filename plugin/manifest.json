@@ -1,0 +1,200 @@
+{
+  "specVersion": 2,
+  "id": "com.wanderingmonk8.chat-voice",
+  "name": { "$t": "plugin.name" },
+  "version": "1.0.0",
+  "author": "WanderingMonk8",
+  "description": { "$t": "plugin.description" },
+  "releaseNotes": { "$t": "plugin.releaseNotes" },
+  "cover": "cover.png",
+  "entry": "entry.js",
+  "localization": {
+    "defaultLocale": "en",
+    "resources": {
+      "en": "locales/en.json"
+    }
+  },
+  "permissions": ["message", "generate", "variable", "file", "network"],
+  "contributes": {
+    "sidebar": [
+      {
+        "id": "open-panel",
+        "label": { "$t": "actions.openPanel" }
+      },
+      {
+        "id": "scan-cast",
+        "label": { "$t": "actions.scanCast" }
+      }
+    ],
+    "lastMessageActions": [
+      {
+        "id": "play-last",
+        "label": { "$t": "actions.playLast" },
+        "icon": "icons/voice.png",
+        "role": "character"
+      }
+    ],
+    "htmlFragments": [
+      {
+        "id": "chat-panel",
+        "src": "ui/chat-panel.html",
+        "mount": "/chat/body/end"
+      }
+    ],
+    "settings": {
+      "schema": [
+        { "type": "header", "label": { "$t": "settings.sectionProvider" } },
+        {
+          "type": "info",
+          "icon": "info",
+          "text": { "$t": "settings.corsInfo" }
+        },
+        {
+          "type": "select",
+          "key": "provider",
+          "label": { "$t": "settings.provider" },
+          "default": "openai",
+          "options": [
+            { "value": "openai", "label": { "$t": "providers.openai" } },
+            { "value": "elevenlabs", "label": { "$t": "providers.elevenlabs" } },
+            { "value": "fish", "label": { "$t": "providers.fish" } },
+            { "value": "gemini", "label": { "$t": "providers.gemini" } }
+          ]
+        },
+        {
+          "type": "text",
+          "key": "baseUrl",
+          "label": { "$t": "settings.baseUrl" },
+          "placeholder": "https://api.openai.com/v1",
+          "default": ""
+        },
+        {
+          "type": "text",
+          "key": "apiKey",
+          "label": { "$t": "settings.apiKey" },
+          "placeholder": { "$t": "settings.apiKeyPlaceholder" },
+          "default": ""
+        },
+        {
+          "type": "text",
+          "key": "model",
+          "label": { "$t": "settings.model" },
+          "placeholder": { "$t": "settings.modelPlaceholder" },
+          "default": ""
+        },
+        {
+          "type": "text",
+          "key": "narratorVoice",
+          "label": { "$t": "settings.narratorVoice" },
+          "placeholder": { "$t": "settings.narratorVoicePlaceholder" },
+          "default": ""
+        },
+        { "type": "header", "label": { "$t": "settings.sectionFeatures" } },
+        {
+          "type": "switch",
+          "key": "enabled",
+          "label": { "$t": "settings.enabled" },
+          "default": true
+        },
+        {
+          "type": "switch",
+          "key": "autoplay",
+          "label": { "$t": "settings.autoplay" },
+          "default": false
+        },
+        {
+          "type": "number",
+          "key": "autoplayDelaySeconds",
+          "label": { "$t": "settings.autoplayDelaySeconds" },
+          "default": 0,
+          "min": 0,
+          "max": 30,
+          "step": 1
+        },
+        {
+          "type": "switch",
+          "key": "useJevDecisions",
+          "label": { "$t": "settings.useJevDecisions" },
+          "default": true
+        },
+        {
+          "type": "select",
+          "key": "vocalTagMode",
+          "label": { "$t": "settings.vocalTagMode" },
+          "default": "off",
+          "options": [
+            { "value": "off", "label": { "$t": "vocalTagModes.off" } },
+            { "value": "gemini", "label": { "$t": "vocalTagModes.gemini" } },
+            { "value": "gemini38", "label": { "$t": "vocalTagModes.gemini38" } },
+            { "value": "fish_s2", "label": { "$t": "vocalTagModes.fish_s2" } }
+          ]
+        },
+        {
+          "type": "textarea",
+          "key": "skippedTrackerTags",
+          "label": { "$t": "settings.skippedTrackerTags" },
+          "placeholder": "tracker, status, <o_ledger></o_l>",
+          "default": "",
+          "minLines": 2,
+          "maxLines": 4
+        },
+        { "type": "header", "label": { "$t": "settings.sectionAudio" } },
+        {
+          "type": "number",
+          "key": "prebufferSegments",
+          "label": { "$t": "settings.prebufferSegments" },
+          "default": 2,
+          "min": 1,
+          "max": 8,
+          "step": 1
+        },
+        {
+          "type": "number",
+          "key": "maxConcurrency",
+          "label": { "$t": "settings.maxConcurrency" },
+          "default": 4,
+          "min": 1,
+          "max": 6,
+          "step": 1
+        },
+        {
+          "type": "number",
+          "key": "rateLimitBudgetSeconds",
+          "label": { "$t": "settings.rateLimitBudgetSeconds" },
+          "default": 60,
+          "min": 0,
+          "max": 3600,
+          "step": 5
+        },
+        {
+          "type": "switch",
+          "key": "normalizeVolume",
+          "label": { "$t": "settings.normalizeVolume" },
+          "default": true
+        },
+        {
+          "type": "switch",
+          "key": "saveAudio",
+          "label": { "$t": "settings.saveAudio" },
+          "default": false
+        },
+        {
+          "type": "number",
+          "key": "maxSavedRecordings",
+          "label": { "$t": "settings.maxSavedRecordings" },
+          "default": 50,
+          "min": 1,
+          "max": 500,
+          "step": 1
+        },
+        { "type": "header", "label": { "$t": "settings.sectionFreesound" } },
+        {
+          "type": "switch",
+          "key": "debugLog",
+          "label": { "$t": "settings.debugLog" },
+          "default": false
+        }
+      ]
+    }
+  }
+}
