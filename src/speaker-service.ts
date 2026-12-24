@@ -1,6 +1,8 @@
 import type { CastMember, ChatVoiceState, PluginConfig, VocalTagMode } from './config'
 import type { TavoCharacter, TavoDecisionAnswer, TavoMessage } from './tavo-types'
 import { splitTextIntoSegments, type SpeechSegment } from './audio-player'
+import { resolveUnnamedGhostVoices } from './ghost-casting'
+import type { CatalogVoice } from './voice-catalog'
 import {
   USER_SPEAKER_ID,
   UNCAST_SPEAKER_ID,
@@ -55,12 +57,19 @@ export interface AttributionDebugEntry {
 export interface PreparedMessage {
   segments: SpeechSegment[]
   debug: AttributionDebugEntry[]
+  updatedGhosts?: unknown[]
+  voiceNames?: Record<string, string>
 }
 
 export interface PrepareMessageOptions {
   isUserMessage?: boolean
   userName?: string
+  messageId?: string
+  assistantMessageIds?: string[]
   previousMessages?: Array<{ id: string; text: string; role?: 'user' | 'assistant' }>
+  autoCastUnnamed?: boolean
+  voicePool?: CatalogVoice[]
+  ghostLifetime?: number
 }
 
 export function extractMessageText(message: TavoMessage | null | undefined): string {
@@ -351,6 +360,10 @@ function mapSegmentsToOutput(
   tagSelections: Map<string, TtsTagSelection>,
   tagMode: VocalTagMode,
   usedJev: boolean,
+  ghostVoices?: Map<number, string>,
+  ghostLabels?: Map<number, string>,
+  updatedGhosts?: unknown[],
+  voiceNames?: Record<string, string>,
 ): PreparedMessage {
   const narratorVoice = state.narratorVoice || config.narratorVoice
   const userVoice = state.userVoice || config.userVoice || narratorVoice
@@ -360,12 +373,17 @@ function mapSegmentsToOutput(
   const tagList = [...tagSelections.values()]
   let speechCursor = 0
 
-  for (const seg of playbackSegments) {
+  for (let idx = 0; idx < playbackSegments.length; idx += 1) {
+    const seg = playbackSegments[idx]
     const isNarration = !seg.speakerId
     let speaker = 'Narrator'
     let voice = narratorVoice
 
-    if (seg.speakerId === USER_SPEAKER_ID) {
+    const ghostVoice = ghostVoices?.get(idx)
+    if (ghostVoice) {
+      speaker = ghostLabels?.get(idx) || 'Unnamed'
+      voice = ghostVoice
+    } else if (seg.speakerId === USER_SPEAKER_ID) {
       speaker = 'User'
       voice = userVoice
     } else if (seg.speakerId && castById.has(seg.speakerId)) {
@@ -392,7 +410,7 @@ function mapSegmentsToOutput(
     debug.push({
       speaker,
       voice,
-      source: isNarration ? 'narrator' : usedJev ? 'jev-core' : 'local-core',
+      source: ghostVoice ? 'ghost-auto' : isNarration ? 'narrator' : usedJev ? 'jev-core' : 'local-core',
       preview: text.slice(0, 80),
       ...(seg.debugPath ? { debugPath: seg.debugPath } : {}),
     })
@@ -401,6 +419,8 @@ function mapSegmentsToOutput(
   return {
     segments: splitTextIntoSegments(rawSegments, 360),
     debug,
+    ...(updatedGhosts ? { updatedGhosts } : {}),
+    ...(voiceNames ? { voiceNames } : {}),
   }
 }
 
@@ -432,8 +452,49 @@ export async function prepareMessageForPlayback(
     ghosts: [],
   }
 
+  const finalizeWithGhosts = async (
+    segs: PlaybackSegment[],
+    tagSelections: Map<string, TtsTagSelection>,
+    usedJev: boolean,
+  ): Promise<PreparedMessage> => {
+    if (!opts?.autoCastUnnamed || !opts.voicePool?.length) {
+      return mapSegmentsToOutput(segs, state, config, tagSelections, config.vocalTagMode, usedJev)
+    }
+    const reserved = [
+      state.narratorVoice || config.narratorVoice,
+      state.userVoice || config.userVoice,
+      ...state.cast.map((m) => m.voice),
+    ].filter(Boolean)
+    const ghostRes = await resolveUnnamedGhostVoices({
+      messageId: opts.messageId || `msg_${Date.now()}`,
+      messageText: cleaned,
+      playbackSegments: segs,
+      cast: state.cast,
+      reservedVoices: reserved,
+      voicePool: opts.voicePool,
+      existingGhosts: state.ghosts ?? [],
+      assistantMessageIds: opts.assistantMessageIds ?? [],
+      previousMessages: relationshipContext.previousMessages,
+      ghostLifetime: opts.ghostLifetime ?? 10,
+      useJevDecisions: config.useJevDecisions,
+      onLog,
+    })
+    return mapSegmentsToOutput(
+      segs,
+      state,
+      config,
+      tagSelections,
+      config.vocalTagMode,
+      usedJev,
+      ghostRes.voiceBySegmentIndex,
+      ghostRes.labelBySegmentIndex,
+      ghostRes.assignedCount > 0 ? ghostRes.updatedGhosts : undefined,
+      ghostRes.voiceNames,
+    )
+  }
+
   // Deterministic core.ts baseline (confidence-scored subjects, speech verbs, aliases, turn chains, anonymous roles)
-  const runDeterministic = () => {
+  const runDeterministic = async () => {
     const defaultSpeakerId = isUserMessage ? USER_SPEAKER_ID : cardSpeakerId
     const segs = parseRosterVoiceSegments(
       cleaned,
@@ -443,7 +504,7 @@ export async function prepareMessageForPlayback(
       null,
       config.debugLog,
     )
-    return mapSegmentsToOutput(segs, state, config, new Map(), config.vocalTagMode, false)
+    return await finalizeWithGhosts(segs, new Map(), false)
   }
 
   const canUseDecisions =
@@ -655,7 +716,7 @@ export async function prepareMessageForPlayback(
 
     const tagSelections = await tagPromise
     onLog?.(`core.ts Jev pipeline complete: ${segments.length} segment(s), ${tagSelections.size} tagged speech(es).`)
-    return mapSegmentsToOutput(segments, state, config, tagSelections, config.vocalTagMode, true)
+    return await finalizeWithGhosts(segments, tagSelections, true)
   } catch (err) {
     onLog?.(`core.ts Jev fallback to deterministic core parser: ${err instanceof Error ? err.message : String(err)}`)
     return runDeterministic()

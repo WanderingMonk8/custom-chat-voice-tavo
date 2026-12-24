@@ -41,6 +41,7 @@ export interface ChatVoiceState {
   useGlobalNarrator?: boolean
   useGlobalUser?: boolean
   cast: CastMember[]
+  ghosts?: unknown[]
   lastScannedAt?: string
 }
 
@@ -153,13 +154,14 @@ export async function loadChatState(): Promise<ChatVoiceState> {
                 ...(item.description ? { description: item.description } : {}),
               }))
           : [],
+        ghosts: Array.isArray(stored.ghosts) ? stored.ghosts : [],
         ...(typeof stored.lastScannedAt === 'string' ? { lastScannedAt: stored.lastScannedAt } : {}),
       }
     }
   } catch {
     // Fall back to empty state during chat transitions.
   }
-  return { narratorVoice: '', userVoice: '', useGlobalNarrator: true, useGlobalUser: true, cast: [] }
+  return { narratorVoice: '', userVoice: '', useGlobalNarrator: true, useGlobalUser: true, cast: [], ghosts: [] }
 }
 
 export async function saveChatState(state: ChatVoiceState): Promise<void> {

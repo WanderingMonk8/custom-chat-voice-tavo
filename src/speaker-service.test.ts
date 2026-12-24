@@ -9,6 +9,8 @@ import zhCNCatalog from '../plugin/locales/zh-CN.json'
 import { filterVoices } from './voice-catalog.ts'
 import { inferSoundKind, normalizeSoundAsset } from './sound-service.ts'
 import { assignDistinctFallback, collectMissingVoiceTargets } from './auto-cast.ts'
+import { resolveUnnamedGhostVoices, toCoreFavoriteVoices } from './ghost-casting.ts'
+import { UNCAST_SPEAKER_ID } from './engine/core.ts'
 
 const baseConfig: PluginConfig = {
   uiLanguage: 'system',
@@ -187,4 +189,32 @@ test('auto-cast collects missing voice targets and assigns distinct candidate vo
     { id: 'v2', name: 'Voice 2', provider: 'fish' },
   ])
   assert.deepEqual(assigned, { user: 'v1', c2: 'v2' })
+})
+
+test('resolveUnnamedGhostVoices assigns persistent ghost voice to unnamed speaker', async () => {
+  const coreFavs = toCoreFavoriteVoices([
+    { id: 'fv1', name: 'Guard Voice', provider: 'fish', gender: 'male' },
+    { id: 'fv2', name: 'Alice Voice', provider: 'fish', gender: 'female' },
+  ])
+  assert.equal(coreFavs[0].gender, 'male')
+  const res = await resolveUnnamedGhostVoices({
+    messageId: 'm2',
+    messageText: '"State your business," the guard said.',
+    playbackSegments: [
+      { text: 'State your business,', speakerId: UNCAST_SPEAKER_ID },
+      { text: ' the guard said.', speakerId: null },
+    ],
+    cast: [{ id: 'c1', name: 'Alice', voice: 'fv2', source: 'card' }],
+    reservedVoices: ['fv2'],
+    voicePool: [{ id: 'fv1', name: 'Guard Voice', provider: 'fish', gender: 'male' }],
+    existingGhosts: [],
+    assistantMessageIds: ['m1', 'm2'],
+    previousMessages: [],
+    ghostLifetime: 10,
+    useJevDecisions: false,
+  })
+  assert.equal(res.assignedCount, 1)
+  assert.equal(res.voiceBySegmentIndex.get(0), 'fv1')
+  assert.equal(res.updatedGhosts.length, 1)
+  assert.equal(res.updatedGhosts[0].voiceId, 'fv1')
 })

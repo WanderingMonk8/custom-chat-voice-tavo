@@ -1215,8 +1215,13 @@ function mount() {
     const effectiveMessageId = String(msg?.id ?? messageId ?? 'latest')
     const isUserMessage = Boolean(msg?.is_user || msg?.isUser || msg?.role === 'user')
     let previousMessages: Array<{ id: string; text: string; role?: 'user' | 'assistant' }> = []
+    let assistantMessageIds: string[] = []
     if (tavo.message.find) {
-      const recent = await tavo.message.find({ limit: 8 }).catch(() => [])
+      const recent = await tavo.message.find({ limit: 30 }).catch(() => [])
+      assistantMessageIds = recent
+        .filter((m) => !m?.is_user && !m?.isUser && m?.role !== 'user')
+        .map((m) => String(m.id ?? ''))
+        .filter(Boolean)
       previousMessages = recent
         .filter((m) => String(m?.id ?? '') !== effectiveMessageId)
         .slice(-6)
@@ -1233,6 +1238,9 @@ function mount() {
       narratorVoice: state.useGlobalNarrator !== false ? (globalVoices.narratorVoice || cfg.narratorVoice) : state.narratorVoice,
       userVoice: state.useGlobalUser !== false ? (globalVoices.userVoice || cfg.userVoice) : state.userVoice,
     }
+    const ghostPool = favoriteVoices.length > 0
+      ? favoriteVoices
+      : catalogResults
     const prepared = await prepareMessageForPlayback(
       rawText,
       effectiveState,
@@ -1240,8 +1248,24 @@ function mount() {
       (m) => {
         if (cfg.debugLog) pushDebug(m)
       },
-      { isUserMessage, previousMessages },
+      {
+        isUserMessage,
+        messageId: effectiveMessageId,
+        assistantMessageIds,
+        previousMessages,
+        autoCastUnnamed: autoCastPrefs.enabled,
+        voicePool: ghostPool,
+        ghostLifetime: 10,
+      },
     )
+    if (prepared.updatedGhosts) {
+      state.ghosts = prepared.updatedGhosts
+      void persistState()
+    }
+    if (prepared.voiceNames && Object.keys(prepared.voiceNames).length > 0) {
+      voiceNameMap = { ...voiceNameMap, ...prepared.voiceNames }
+      void saveVoiceNameMap(voiceNameMap).catch(() => undefined)
+    }
 
     if (cfg.debugLog) {
       for (const d of prepared.debug) {
