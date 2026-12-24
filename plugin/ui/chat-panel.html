@@ -183,6 +183,11 @@
             <span class="cv-field-label"><span data-i18n="ui.ambienceVolumeLabel">Ambience Volume</span>: <strong id="cv-snd-amb-vol-val">25%</strong></span>
             <input id="cv-snd-amb-vol" class="cv-slider" type="range" min="0" max="100" step="5" value="25">
           </label>
+          <label class="cv-field">
+            <span class="cv-field-label"><span data-i18n="ui.openingWaitLabel">Opening Plan Wait</span>: <strong id="cv-snd-wait-val">0s</strong></span>
+            <input id="cv-snd-wait" class="cv-slider" type="range" min="0" max="10" step="1" value="0">
+          </label>
+          <div id="cv-snd-suggestions" class="cv-list"></div>
           <div class="cv-controls-row">
             <button id="cv-snd-stop" class="cv-btn" type="button" data-i18n="ui.stopSound">Stop Sound</button>
             <button id="cv-snd-clear-cache" class="cv-btn" type="button" data-i18n="ui.clearAutoCache">Clear Cache</button>

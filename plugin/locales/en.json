@@ -105,6 +105,8 @@
   "ui.autoFreesoundLookup": "Auto Freesound lookup (CC0 / CC-BY)",
   "ui.eventVolumeLabel": "Event Volume",
   "ui.ambienceVolumeLabel": "Ambience Volume",
+  "ui.openingWaitLabel": "Opening Plan Wait",
+  "ui.missingSuggestionsLabel": "Suggested Freesound searches:",
   "ui.clearAutoCache": "Clear Cache",
   "ui.uploadAudio": "Upload Audio",
   "ui.triggersPlaceholder": "Triggers (comma-separated, e.g. door knock, slam)",

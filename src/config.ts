@@ -61,6 +61,7 @@ export interface SavedRecordingEntry {
   segmentCount: number
   durationSeconds: number
   bytes: number
+  attributions?: string[]
 }
 
 export const CHAT_STATE_KEY = 'chatVoice.state'

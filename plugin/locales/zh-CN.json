@@ -105,6 +105,8 @@
   "ui.autoFreesoundLookup": "自动检索 Freesound（仅 CC0 / CC-BY）",
   "ui.eventVolumeLabel": "事件音量",
   "ui.ambienceVolumeLabel": "环境音量",
+  "ui.openingWaitLabel": "开场规划等待时间",
+  "ui.missingSuggestionsLabel": "建议搜索的 Freesound 音效：",
   "ui.clearAutoCache": "清空缓存",
   "ui.uploadAudio": "上传音频",
   "ui.triggersPlaceholder": "触发词（逗号分隔，如：knock, slam）",

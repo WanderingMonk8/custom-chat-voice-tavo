@@ -8,6 +8,20 @@ import {
   DEFAULT_AMBIENCE_VOLUME,
   soundCategoryGain,
 } from './engine/sound-mix'
+import {
+  addExplicitAmbienceStops,
+  alignSoundSourceSegments,
+  competingSoundCueIndexes,
+  localOpeningAmbience,
+  mapSoundCueBoundaries,
+  mergeOpeningSoundCues,
+  parseMissingSoundSuggestions,
+  parseSoundScenePlan,
+  shortlistSoundPlannerAssets,
+  soundOpeningExcerpt,
+  type SoundSceneCue,
+} from './engine/sound-scene'
+import type { FavoriteSound as CoreFavoriteSound } from './engine/sound-library'
 
 export type SoundKind = 'event' | 'ambience'
 
@@ -36,6 +50,7 @@ export interface SoundSettings {
   autoFreesound: boolean
   eventVolume: number
   ambienceVolume: number
+  openingWaitSeconds: number
 }
 
 export interface PlannedSoundCue {
@@ -68,6 +83,7 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   autoFreesound: false,
   eventVolume: 0.8,
   ambienceVolume: DEFAULT_AMBIENCE_VOLUME,
+  openingWaitSeconds: 0,
 }
 
 const MAX_AUTO_CACHE_ITEMS = 40
@@ -121,6 +137,9 @@ export async function loadSoundSettings(): Promise<SoundSettings> {
         autoFreesound: raw.autoFreesound === true,
         eventVolume: clamp(raw.eventVolume, DEFAULT_SOUND_SETTINGS.eventVolume),
         ambienceVolume: clamp(raw.ambienceVolume, DEFAULT_SOUND_SETTINGS.ambienceVolume),
+        openingWaitSeconds: typeof raw.openingWaitSeconds === 'number' && Number.isFinite(raw.openingWaitSeconds)
+          ? Math.max(0, Math.min(10, Math.round(raw.openingWaitSeconds)))
+          : 0,
       }
     }
   } catch {
@@ -322,15 +341,89 @@ function findBoundaryIndexForAnchor(
     : 0
 }
 
+function toCoreSoundLibrary(library: readonly FavoriteSound[]): CoreFavoriteSound[] {
+  return library.map((s) => ({
+    id: s.assetId,
+    name: s.name,
+    description: s.description || '',
+    tags: [...(s.tags || []), ...(s.triggers || [])],
+    kind: s.kind,
+    duration: s.duration,
+    source: s.source,
+    license: s.license,
+    username: s.username,
+    url: s.url,
+  }))
+}
+
+async function resolveCompetingCuesWithJev(
+  cues: SoundSceneCue[],
+  message: string,
+  library: readonly CoreFavoriteSound[],
+  onLog?: (msg: string) => void,
+): Promise<SoundSceneCue[]> {
+  const competing = competingSoundCueIndexes(cues)
+  if (!competing.length || typeof tavo === 'undefined' || !tavo.decision?.isAvailable || !tavo.decision?.evaluate) {
+    return cues
+  }
+  const avail = await tavo.decision.isAvailable().catch(() => false)
+  if (!avail) return cues
+
+  const libMap = new Map(library.map((s) => [s.id, s]))
+  const criteria: Record<string, string> = { keep_all: 'Keep both cues' }
+  competing.slice(0, 6).forEach((idx, pos) => {
+    const c = cues[idx]
+    const asset = c.assetId ? libMap.get(c.assetId) : undefined
+    criteria[`drop_${pos}`] = `Drop ${c.kind} "${asset?.name || c.action}" at "${c.anchor.slice(0, 60)}"`
+  })
+
+  try {
+    const res = await tavo.decision.evaluate(
+      {
+        state: {
+          message: message.slice(0, 3000),
+          competingCues: competing.slice(0, 6).map((idx) => ({
+            kind: cues[idx].kind,
+            action: cues[idx].action,
+            anchor: cues[idx].anchor,
+            name: cues[idx].assetId ? libMap.get(cues[idx].assetId)?.name : undefined,
+          })),
+        },
+        questions: {
+          resolve_overlap: {
+            type: 'choice',
+            instructions: 'Two or more sound cues overlap. Choose whether to keep both or drop the weaker/redundant cue.',
+            criteria,
+          },
+        },
+      },
+      { timeout: 12_000 },
+    )
+    const ans = res?.answers?.resolve_overlap
+    if (ans?.type === 'choice' && ans.choice?.startsWith('drop_')) {
+      const dropPos = Number(ans.choice.slice(5))
+      const dropIdx = competing[dropPos]
+      if (typeof dropIdx === 'number') {
+        onLog?.(`Jev SFX review dropped overlapping cue #${dropIdx + 1}`)
+        return cues.filter((_, i) => i !== dropIdx)
+      }
+    }
+  } catch (err) {
+    onLog?.(`Jev SFX competing-cue review skipped: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return cues
+}
+
 export async function planSceneSoundCues(opts: {
   rawMessage: string
   segmentTexts: readonly string[]
   library: readonly FavoriteSound[]
   settings: SoundSettings
   freesoundKey?: string
+  useJev?: boolean
   onLog?: (msg: string) => void
 }): Promise<SceneSoundPlan> {
-  const { rawMessage, segmentTexts, library, settings, freesoundKey, onLog } = opts
+  const { rawMessage, segmentTexts, library, settings, freesoundKey, useJev = true, onLog } = opts
   const empty: SceneSoundPlan = { cues: [], missing: [] }
   if (!settings.enableEvents && !settings.enableAmbience) return empty
   const canGen = await tavo.text.isAvailable().catch(() => false)
@@ -340,97 +433,114 @@ export async function planSceneSoundCues(opts: {
   if (settings.enableEvents) allowedKinds.add('event')
   if (settings.enableAmbience) allowedKinds.add('ambience')
 
-  const eligible = library.filter((s) => allowedKinds.has(s.kind)).slice(0, 32)
-  const libSummary = eligible.map((s) => ({
-    id: s.assetId,
+  const eligible = library.filter((s) => allowedKinds.has(s.kind))
+  const coreLib = toCoreSoundLibrary(eligible)
+  const shortlisted = shortlistSoundPlannerAssets(rawMessage, coreLib, 32)
+  const libSummary = shortlisted.map((s) => ({
+    id: s.id,
     kind: s.kind,
     name: s.name,
-    tags: (s.tags || []).slice(0, 8),
-    triggers: (s.triggers || []).slice(0, 8),
-    description: s.description || '',
+    tags: s.tags.slice(0, 10),
+    description: s.description,
   }))
 
-  const prompt = [
+  const buildPrompt = (text: string, maxCues: number) => [
     'Plan scene-grounded sound cues for this roleplay message.',
     `Enabled kinds: ${[...allowedKinds].join(', ')}.`,
     'Only propose sounds actually happening in the present scene (not metaphors, memories, or hypotheticals).',
     'Return ONLY JSON with shape:',
-    '{"cues":[{"kind":"event"|"ambience","action":"play"|"stop"|"scene","assetId":"<id from library>","anchor":"exact short phrase from message","position":"before"|"after"}],"missing":[{"kind":"event"|"ambience","query":"short generic freesound query","anchor":"exact short phrase from message"}]}',
-    'Limit: at most 4 cues and at most 2 missing suggestions. If no sound fits, return {"cues":[],"missing":[]}.',
+    '{"cues":[{"kind":"event"|"ambience","action":"play"|"stop"|"scene","assetId":"<id from library>","anchor":"exact unique phrase from message","position":"before"|"after"}],"missing":[{"kind":"event"|"ambience","query":"short generic freesound query","anchor":"exact unique phrase from message"}]}',
+    `Limit: at most ${maxCues} cues and at most 2 missing suggestions. If no sound fits, return {"cues":[],"missing":[]}.`,
     '',
     'Library:',
     JSON.stringify(libSummary),
     '',
     'Message:',
-    rawMessage.slice(0, 4000),
+    text,
   ].join('\n')
 
   try {
-    const raw = await tavo.text.generate(prompt, {
+    // Run bounded opening-only plan concurrently with the full message plan
+    const excerpt = soundOpeningExcerpt(rawMessage, 420)
+    const openingPromise = excerpt.length > 0 && excerpt.length < rawMessage.length
+      ? tavo.text.generate(buildPrompt(excerpt, 4), {
+          context: false,
+          timeout: 12_000,
+          settings: { temperature: 0.1, maxCompletionTokens: 320 },
+        }).then((r) => parseSoundScenePlan(r, rawMessage, coreLib)).catch(() => [])
+      : Promise.resolve<SoundSceneCue[]>([])
+
+    const fullPromise = tavo.text.generate(buildPrompt(rawMessage.slice(0, 4500), 8), {
       context: false,
       timeout: 20_000,
-      settings: { temperature: 0.1, maxCompletionTokens: 500 },
+      settings: { temperature: 0.1, maxCompletionTokens: 600 },
     })
-    const cleaned = raw.trim().replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '')
-    const match = /\{[\s\S]*\}/.exec(cleaned)
-    if (!match) return empty
-    const parsed = JSON.parse(match[0]) as { cues?: unknown[]; missing?: unknown[] }
 
-    const assetIds = new Set(eligible.map((s) => s.assetId))
-    const cues: PlannedSoundCue[] = []
-    for (const row of Array.isArray(parsed.cues) ? parsed.cues.slice(0, 8) : []) {
-      if (!row || typeof row !== 'object') continue
-      const item = row as Record<string, unknown>
-      const kind = item.kind === 'ambience' ? 'ambience' : item.kind === 'event' ? 'event' : null
-      if (!kind || !allowedKinds.has(kind)) continue
-      const action = item.action === 'stop' || item.action === 'scene' ? item.action : 'play'
-      const anchor = typeof item.anchor === 'string' ? item.anchor.trim() : ''
-      if (action === 'play') {
-        const assetId = typeof item.assetId === 'string' ? item.assetId : ''
-        if (!assetIds.has(assetId)) continue
-        const pos = item.position === 'before' ? 'before' : 'after'
-        cues.push({
-          kind,
-          action: 'play',
-          assetId,
-          anchor,
-          boundaryIndex: findBoundaryIndexForAnchor(anchor, segmentTexts, pos),
-        })
-      } else if (kind === 'ambience') {
-        cues.push({
-          kind: 'ambience',
-          action,
-          ...(typeof item.assetId === 'string' && assetIds.has(item.assetId) ? { assetId: item.assetId } : {}),
-          anchor,
-          boundaryIndex: findBoundaryIndexForAnchor(anchor, segmentTexts, 'after'),
-        })
-      }
+    const waitMs = Math.max(0, Math.min(10, settings.openingWaitSeconds)) * 1000
+    let openingCues: SoundSceneCue[] = []
+    if (waitMs > 0) {
+      openingCues = await Promise.race([
+        openingPromise,
+        new Promise<SoundSceneCue[]>((resolve) => setTimeout(() => resolve([]), waitMs)),
+      ])
+    } else {
+      openingCues = await openingPromise
     }
 
-    const missing: MissingSoundCue[] = []
-    for (const row of Array.isArray(parsed.missing) ? parsed.missing.slice(0, 2) : []) {
-      if (!row || typeof row !== 'object') continue
-      const item = row as Record<string, unknown>
-      const kind = item.kind === 'ambience' ? 'ambience' : item.kind === 'event' ? 'event' : null
-      const query = typeof item.query === 'string' ? item.query.trim() : ''
-      const anchor = typeof item.anchor === 'string' ? item.anchor.trim() : ''
-      if (kind && allowedKinds.has(kind) && query.length >= 3 && query.length <= 60) {
-        missing.push({ kind, query, anchor })
-      }
+    const alignedSegs = alignSoundSourceSegments(rawMessage, segmentTexts)
+    const rawFull = await fullPromise
+    const fullCues = parseSoundScenePlan(rawFull, rawMessage, coreLib)
+    let merged: SoundSceneCue[] = mergeOpeningSoundCues(
+      openingCues,
+      fullCues,
+      alignedSegs,
+      rawMessage.length,
+      segmentTexts.length,
+    )
+
+    // Conservative local opening ambience fast-path when no ambience cue is planned yet
+    if (settings.enableAmbience && !merged.some((c) => c.kind === 'ambience')) {
+      const localAmb = localOpeningAmbience(rawMessage, coreLib)
+      if (localAmb) merged.unshift(localAmb)
     }
+
+    // Add explicit scene-change ambience stop cues from sound-scene.ts
+    const assetNameMap = new Map(coreLib.map((s) => [s.id, s.name]))
+    merged = addExplicitAmbienceStops(rawMessage, merged, assetNameMap)
+
+    // Resolve competing/overlapping cues via Jev Decisions when enabled
+    if (useJev && competingSoundCueIndexes(merged).length > 0) {
+      merged = await resolveCompetingCuesWithJev(merged, rawMessage, coreLib, onLog)
+    }
+
+    // Align cues to exact speech segment boundaries via sound-scene.ts
+    const mapped = mapSoundCueBoundaries(merged, alignedSegs, rawMessage.length, rawMessage)
+    const cues: PlannedSoundCue[] = mapped
+      .filter((m) => allowedKinds.has(m.cue.kind))
+      .map((m) => ({
+        kind: m.cue.kind,
+        action: m.cue.action,
+        ...(m.cue.assetId ? { assetId: m.cue.assetId } : {}),
+        boundaryIndex: Math.max(0, Math.min(segmentTexts.length, m.boundary)),
+        anchor: m.cue.anchor,
+      }))
+
+    const missing: MissingSoundCue[] = parseMissingSoundSuggestions(rawFull, rawMessage)
+      .filter((s) => allowedKinds.has(s.kind))
+      .slice(0, 2)
 
     // Optional automatic Freesound lookup (separate cache, CC0/CC-BY only, max 2 searches)
     if (settings.autoFreesound && freesoundKey?.trim() && missing.length > 0) {
       const autoCache = await loadAutoSoundCache()
       let added = 0
-      for (const sug of missing.slice(0, 2)) {
+      for (const sug of missing) {
         try {
           const found = await searchFreesound(sug.query, freesoundKey, 1)
           const ranked = rankAutomaticFreesoundResults(sug.query, sug.kind, found)
           const pick = ranked[0]
           if (!pick) continue
-          if (autoCache.some((c) => c.id === pick.id)) {
-            const existing = autoCache.find((c) => c.id === pick.id)!
+          const existing = autoCache.find((c) => c.id === pick.id)
+          if (existing) {
             cues.push({
               kind: sug.kind,
               action: 'play',
@@ -469,7 +579,7 @@ export async function planSceneSoundCues(opts: {
       }
     }
 
-    onLog?.(`SFX scene plan: ${cues.length} cue(s), ${missing.length} missing suggestion(s).`)
+    onLog?.(`sound-scene.ts plan: ${cues.length} cue(s) (opening=${openingCues.length}, full=${fullCues.length}), ${missing.length} missing suggestion(s).`)
     return { cues, missing }
   } catch (err) {
     onLog?.(`SFX scene plan failed: ${err instanceof Error ? err.message : String(err)}`)

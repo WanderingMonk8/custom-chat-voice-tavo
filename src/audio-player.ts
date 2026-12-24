@@ -532,7 +532,27 @@ export class ChatVoiceAudioPlayer {
       }
 
       if (config.saveAudio && this.runId === myRun && cursorFrames > 0) {
-        await this.saveRecording(chatId, messageId, segments, timelineTracks, cursorFrames, ctx.sampleRate, config, onLog)
+        const usedAttributions = new Set<string>()
+        if (sfxPlan) {
+          for (const cue of sfxPlan.cues) {
+            if (!cue.assetId) continue
+            const asset = sfxPlan.assets.get(cue.assetId)
+            if (asset && asset.source === 'freesound') {
+              usedAttributions.add(`${asset.name} by ${asset.username} (${asset.license})`)
+            }
+          }
+        }
+        await this.saveRecording(
+          chatId,
+          messageId,
+          segments,
+          timelineTracks,
+          cursorFrames,
+          ctx.sampleRate,
+          config,
+          onLog,
+          usedAttributions.size > 0 ? [...usedAttributions] : undefined,
+        )
       }
 
       if (this.runId === myRun) {
@@ -631,6 +651,7 @@ export class ChatVoiceAudioPlayer {
     sampleRate: number,
     config: PluginConfig,
     onLog?: (msg: string) => void,
+    attributions?: string[],
   ): Promise<void> {
     try {
       const wav = encodeMixedTimelineAsWav(tracks, totalFrames, sampleRate)
@@ -651,6 +672,7 @@ export class ChatVoiceAudioPlayer {
         segmentCount: segments.length,
         durationSeconds: Math.round(durationSeconds * 10) / 10,
         bytes: wav.byteLength,
+        ...(attributions?.length ? { attributions } : {}),
       }
 
       const existing = await loadSavedRecordings()

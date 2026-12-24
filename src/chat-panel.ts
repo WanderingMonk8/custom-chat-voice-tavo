@@ -140,6 +140,9 @@ function mount() {
   const sndEvtVolVal = document.getElementById('cv-snd-evt-vol-val')
   const sndAmbVolInput = document.getElementById('cv-snd-amb-vol') as HTMLInputElement | null
   const sndAmbVolVal = document.getElementById('cv-snd-amb-vol-val')
+  const sndWaitInput = document.getElementById('cv-snd-wait') as HTMLInputElement | null
+  const sndWaitVal = document.getElementById('cv-snd-wait-val')
+  const sndSuggestionsEl = document.getElementById('cv-snd-suggestions')
   const sndClearCacheBtn = document.getElementById('cv-snd-clear-cache')
   const sndUploadKindSel = document.getElementById('cv-snd-upload-kind') as HTMLSelectElement | null
   const sndUploadInput = document.getElementById('cv-snd-upload') as HTMLInputElement | null
@@ -193,6 +196,7 @@ function mount() {
   let favoriteSounds: FavoriteSound[] = []
   let autoSounds: FavoriteSound[] = []
   let soundSettings: SoundSettings = { ...DEFAULT_SOUND_SETTINGS }
+  let lastMissingSuggestions: Array<{ kind: SoundKind; query: string; anchor: string }> = []
 
   const pushDebug = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString()}] ${line}`
@@ -833,6 +837,32 @@ function mount() {
       if (sndEvtVolVal) sndEvtVolVal.textContent = `${Math.round(soundSettings.eventVolume * 100)}%`
       if (sndAmbVolInput) sndAmbVolInput.value = String(Math.round(soundSettings.ambienceVolume * 100))
       if (sndAmbVolVal) sndAmbVolVal.textContent = `${Math.round(soundSettings.ambienceVolume * 100)}%`
+      if (sndWaitInput) sndWaitInput.value = String(soundSettings.openingWaitSeconds)
+      if (sndWaitVal) sndWaitVal.textContent = `${soundSettings.openingWaitSeconds}s`
+      if (sndSuggestionsEl) {
+        sndSuggestionsEl.innerHTML = ''
+        if (lastMissingSuggestions.length > 0) {
+          const hdr = document.createElement('div')
+          hdr.className = 'cv-field-label'
+          hdr.textContent = t('ui.missingSuggestionsLabel', 'Suggested Freesound searches:')
+          sndSuggestionsEl.appendChild(hdr)
+          const row = document.createElement('div')
+          row.className = 'cv-tags'
+          for (const sug of lastMissingSuggestions) {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'cv-mini-btn'
+            btn.textContent = `${sug.kind === 'ambience' ? '🌧' : '🔔'} ${sug.query}`
+            btn.addEventListener('click', () => {
+              if (sndQueryInput) sndQueryInput.value = sug.query
+              setSoundMode('search')
+              void runSoundSearch()
+            })
+            row.appendChild(btn)
+          }
+          sndSuggestionsEl.appendChild(row)
+        }
+      }
       if (sndClearCacheBtn) {
         sndClearCacheBtn.textContent = `${t('ui.clearAutoCache', 'Clear Cache')} (${autoSounds.length})`
       }
@@ -1182,6 +1212,12 @@ function mount() {
       row.appendChild(playBtn)
       row.appendChild(delBtn)
       card.appendChild(row)
+      if (entry.attributions && entry.attributions.length > 0) {
+        const attr = document.createElement('div')
+        attr.className = 'cv-card-meta'
+        attr.textContent = `SFX: ${entry.attributions.join(' · ')}`
+        card.appendChild(attr)
+      }
       savedListEl.appendChild(card)
     }
   }
@@ -1361,8 +1397,11 @@ function mount() {
         library,
         settings: soundSettings,
         freesoundKey: sndKeyInput?.value || '',
+        useJev: cfg.useJevDecisions,
         onLog: (m) => { if (cfg.debugLog) pushDebug(m) },
       })
+      lastMissingSuggestions = plan.missing
+      if (soundMode === 'effects') renderSounds()
       if (soundSettings.autoFreesound) {
         autoSounds = await loadAutoSoundCache()
       }
@@ -1750,6 +1789,12 @@ function mount() {
     const pct = Number(sndAmbVolInput.value)
     soundSettings.ambienceVolume = Math.max(0, Math.min(1, pct / 100))
     if (sndAmbVolVal) sndAmbVolVal.textContent = `${pct}%`
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndWaitInput?.addEventListener('input', () => {
+    const sec = Math.max(0, Math.min(10, Math.round(Number(sndWaitInput.value) || 0)))
+    soundSettings.openingWaitSeconds = sec
+    if (sndWaitVal) sndWaitVal.textContent = `${sec}s`
     void saveSoundSettings(soundSettings).catch(() => undefined)
   })
   sndClearCacheBtn?.addEventListener('click', async () => {
