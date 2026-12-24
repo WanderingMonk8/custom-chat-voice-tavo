@@ -8,6 +8,7 @@ import enCatalog from '../plugin/locales/en.json'
 import zhCNCatalog from '../plugin/locales/zh-CN.json'
 import { filterVoices } from './voice-catalog.ts'
 import { inferSoundKind, normalizeSoundAsset } from './sound-service.ts'
+import { assignDistinctFallback, collectMissingVoiceTargets } from './auto-cast.ts'
 
 const baseConfig: PluginConfig = {
   uiLanguage: 'system',
@@ -21,6 +22,8 @@ const baseConfig: PluginConfig = {
   autoplay: false,
   autoplayDelaySeconds: 0,
   useJevDecisions: false,
+  autoVoiceCasting: true,
+  autoVoiceCastingPool: 'favorite',
   vocalTagMode: 'off',
   skippedTrackerTags: 'tracker, <o_ledger></o_l>, <!-- GFX_START --><!-- GFX_END -->',
   prebufferSegments: 2,
@@ -164,4 +167,24 @@ test('inferSoundKind distinguishes event vs ambience sounds and normalizeSoundAs
   const normalized = normalizeSoundAsset({ id: 42, name: 'Thunderclap' })
   assert.equal(normalized.kind, 'event')
   assert.equal(normalized.assetId, 'snd_42')
+})
+
+test('auto-cast collects missing voice targets and assigns distinct candidate voices', () => {
+  const state: ChatVoiceState = {
+    narratorVoice: '',
+    userVoice: '',
+    useGlobalNarrator: true,
+    useGlobalUser: true,
+    cast: [
+      { id: 'c1', name: 'Alice', voice: 'already-set', source: 'card' },
+      { id: 'c2', name: 'Bob', voice: '', source: 'card' },
+    ],
+  }
+  const missing = collectMissingVoiceTargets(state, { narratorVoice: 'n-global', userVoice: '' }, { ...baseConfig, narratorVoice: '', userVoice: '' })
+  assert.deepEqual(missing.map((t) => t.key), ['user', 'c2'])
+  const assigned = assignDistinctFallback(missing, [
+    { id: 'v1', name: 'Voice 1', provider: 'fish' },
+    { id: 'v2', name: 'Voice 2', provider: 'fish' },
+  ])
+  assert.deepEqual(assigned, { user: 'v1', c2: 'v2' })
 })

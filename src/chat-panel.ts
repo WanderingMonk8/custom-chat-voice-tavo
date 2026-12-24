@@ -51,6 +51,7 @@ import {
   type SoundSettings,
 } from './sound-service'
 import type { FreesoundSearchResult } from './engine/freesound'
+import { runAutoVoiceCasting } from './auto-cast'
 
 interface FabPosition {
   left: number
@@ -72,6 +73,7 @@ function mount() {
   const resetFabBtn = document.getElementById('cv-reset-fab')
   const scanBtn = document.getElementById('cv-scan') as HTMLButtonElement | null
   const addCharBtn = document.getElementById('cv-add-char')
+  const autoCastBtn = document.getElementById('cv-auto-cast') as HTMLButtonElement | null
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
   const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
   const narratorGlobalCb = document.getElementById('cv-narrator-global') as HTMLInputElement | null
@@ -958,6 +960,10 @@ function mount() {
     if (!cfg.enabled) return
     if (!fromAutoplay) await player.unlock()
 
+    if (cfg.autoVoiceCasting) {
+      await executeAutoCast(true)
+    }
+
     renderProgress({
       status: 'synthesizing',
       messageId,
@@ -1056,6 +1062,69 @@ function mount() {
     })
   }
 
+  const executeAutoCast = async (silent = false) => {
+    const cfg = readPluginConfig()
+    if (autoCastBtn && !silent) {
+      autoCastBtn.disabled = true
+      autoCastBtn.textContent = t('ui.autoCasting', 'Casting...')
+    }
+    try {
+      const result = await runAutoVoiceCasting({
+        state,
+        globalVoices,
+        favoriteVoices,
+        config: cfg,
+        fishApiKey: catKeyInput?.value || '',
+        onLog: (m) => pushDebug(m),
+      })
+      const entries = Object.entries(result.assignments)
+      if (!entries.length) {
+        if (!silent) {
+          tavo.utils?.toast?.(t('ui.autoCastNoneToast', 'No missing voices or no unused voices available in the selected pool.'))
+        }
+        return
+      }
+      let touchedGlobal = false
+      let touchedChat = false
+      for (const [key, voiceId] of entries) {
+        if (key === 'narrator') {
+          if (state.useGlobalNarrator !== false) {
+            globalVoices.narratorVoice = voiceId
+            touchedGlobal = true
+          } else {
+            state.narratorVoice = voiceId
+            touchedChat = true
+          }
+        } else if (key === 'user') {
+          if (state.useGlobalUser !== false) {
+            globalVoices.userVoice = voiceId
+            touchedGlobal = true
+          } else {
+            state.userVoice = voiceId
+            touchedChat = true
+          }
+        } else {
+          const member = state.cast.find((m) => m.id === key)
+          if (member) {
+            member.voice = voiceId
+            touchedChat = true
+          }
+        }
+      }
+      if (touchedGlobal) await saveGlobalVoices(globalVoices).catch(() => undefined)
+      if (touchedChat) await persistState()
+      renderCast()
+      if (!silent) {
+        tavo.utils?.toast?.(t('ui.autoCastDoneToast', `Auto-cast assigned ${entries.length} voice(s).`, { count: entries.length }))
+      }
+    } finally {
+      if (autoCastBtn && !silent) {
+        autoCastBtn.disabled = false
+        autoCastBtn.textContent = t('ui.autoCast', 'Auto-Cast Voices')
+      }
+    }
+  }
+
   const runScan = async () => {
     if (scanBtn) {
       scanBtn.disabled = true
@@ -1069,6 +1138,9 @@ function mount() {
       renderCast()
       pushDebug(`Scanned card cast: ${nextCast.length} member(s).`)
       tavo.utils?.toast?.(t('ui.scanSuccessToast', `Chat Voice: found ${nextCast.length} character(s).`, { count: nextCast.length }))
+      if (readPluginConfig().autoVoiceCasting) {
+        await executeAutoCast(true)
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       pushDebug(`Card scan failed: ${msg}`)
@@ -1185,6 +1257,7 @@ function mount() {
   })
   stopBtn?.addEventListener('click', () => player.stop(renderProgress))
   scanBtn?.addEventListener('click', () => void runScan())
+  autoCastBtn?.addEventListener('click', () => void executeAutoCast(false))
 
   addCharBtn?.addEventListener('click', () => {
     const member: CastMember = {

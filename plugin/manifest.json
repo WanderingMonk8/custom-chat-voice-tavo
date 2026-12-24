@@ -2,7 +2,7 @@
   "specVersion": 2,
   "id": "com.wanderingmonk8.chat-voice",
   "name": { "$t": "plugin.name" },
-  "version": "1.6.0",
+  "version": "1.7.0",
   "author": "WanderingMonk8",
   "description": { "$t": "plugin.description" },
   "releaseNotes": { "$t": "plugin.releaseNotes" },
@@ -137,6 +137,22 @@
           "key": "useJevDecisions",
           "label": { "$t": "settings.useJevDecisions" },
           "default": true
+        },
+        {
+          "type": "switch",
+          "key": "autoVoiceCasting",
+          "label": { "$t": "settings.autoVoiceCasting" },
+          "default": true
+        },
+        {
+          "type": "select",
+          "key": "autoVoiceCastingPool",
+          "label": { "$t": "settings.autoVoiceCastingPool" },
+          "default": "favorite",
+          "options": [
+            { "value": "favorite", "label": { "$t": "autoCastPools.favorite" } },
+            { "value": "community", "label": { "$t": "autoCastPools.community" } }
+          ]
         },
         {
           "type": "select",

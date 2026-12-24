@@ -14,6 +14,8 @@ export interface PluginConfig {
   autoplay: boolean
   autoplayDelaySeconds: number
   useJevDecisions: boolean
+  autoVoiceCasting: boolean
+  autoVoiceCastingPool: 'favorite' | 'community'
   vocalTagMode: VocalTagMode
   skippedTrackerTags: string
   prebufferSegments: number
@@ -108,6 +110,8 @@ export function readPluginConfig(): PluginConfig {
     autoplay: bool('autoplay', false),
     autoplayDelaySeconds: num('autoplayDelaySeconds', 0, 0, 30),
     useJevDecisions: bool('useJevDecisions', true),
+    autoVoiceCasting: bool('autoVoiceCasting', true),
+    autoVoiceCastingPool: str('autoVoiceCastingPool', 'favorite') === 'community' ? 'community' : 'favorite',
     vocalTagMode,
     skippedTrackerTags: typeof raw.skippedTrackerTags === 'string' ? raw.skippedTrackerTags : '',
     prebufferSegments: Math.round(num('prebufferSegments', 2, 1, 8)),
