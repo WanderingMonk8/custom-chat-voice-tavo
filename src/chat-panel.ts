@@ -269,6 +269,37 @@ function mount() {
     }
   }
 
+  const wireRevealVoiceField = (
+    nameBtn: HTMLElement | null,
+    input: HTMLInputElement | null,
+    voiceId: string,
+  ) => {
+    if (!input) return
+    const label = resolveVoiceLabel(voiceId)
+    if (nameBtn && label) {
+      nameBtn.textContent = `★ ${label}`
+      nameBtn.title = `Click to view/edit ID: ${voiceId}`
+      nameBtn.style.display = ''
+      input.style.display = 'none'
+      nameBtn.onclick = () => {
+        nameBtn.style.display = 'none'
+        input.style.display = ''
+        input.focus()
+        input.select()
+      }
+      input.onblur = () => {
+        if (resolveVoiceLabel(input.value.trim())) {
+          input.style.display = 'none'
+          nameBtn.style.display = ''
+        }
+      }
+    } else {
+      if (nameBtn) nameBtn.style.display = 'none'
+      input.style.display = ''
+      input.onblur = null
+    }
+  }
+
   const renderCast = () => {
     if (!castListEl) return
     if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
@@ -283,12 +314,8 @@ function mount() {
     const effUser = useGU ? (globalVoices.userVoice || cfg.userVoice) : state.userVoice
 
     if (narratorGlobalCb) narratorGlobalCb.checked = useGN
-    if (narratorNameEl) {
-      const nLabel = resolveVoiceLabel(effNarrator)
-      narratorNameEl.textContent = nLabel ? `★ ${nLabel}` : ''
-      narratorNameEl.style.display = nLabel ? '' : 'none'
-    }
     if (narratorInput) narratorInput.value = effNarrator
+    wireRevealVoiceField(narratorNameEl, narratorInput, effNarrator)
     if (narratorFavSel) {
       populateFavoriteSelect(narratorFavSel, effNarrator, (voiceId) => {
         if (state.useGlobalNarrator !== false) {
@@ -302,12 +329,8 @@ function mount() {
       })
     }
     if (userGlobalCb) userGlobalCb.checked = useGU
-    if (userNameEl) {
-      const uLabel = resolveVoiceLabel(effUser)
-      userNameEl.textContent = uLabel ? `★ ${uLabel}` : ''
-      userNameEl.style.display = uLabel ? '' : 'none'
-    }
     if (userInput) userInput.value = effUser
+    wireRevealVoiceField(userNameEl, userInput, effUser)
     if (userFavSel) {
       populateFavoriteSelect(userFavSel, effUser, (voiceId) => {
         if (state.useGlobalUser !== false) {
@@ -376,15 +399,16 @@ function mount() {
       })
 
       card.appendChild(topRow)
-      const memberVoiceLabel = resolveVoiceLabel(member.voice)
-      if (memberVoiceLabel) {
-        const nameTag = document.createElement('div')
-        nameTag.className = 'cv-card-meta'
-        nameTag.style.color = '#c7d2fe'
-        nameTag.textContent = `★ ${memberVoiceLabel}`
-        card.appendChild(nameTag)
-      }
+      const nameBtn = document.createElement('button')
+      nameBtn.type = 'button'
+      nameBtn.className = 'cv-input'
+      nameBtn.style.textAlign = 'left'
+      nameBtn.style.color = '#c7d2fe'
+      nameBtn.style.cursor = 'pointer'
+      nameBtn.style.display = 'none'
+      card.appendChild(nameBtn)
       card.appendChild(voiceInput)
+      wireRevealVoiceField(nameBtn, voiceInput, member.voice)
       card.appendChild(favSel)
       castListEl.appendChild(card)
     }
