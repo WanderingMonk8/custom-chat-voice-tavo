@@ -104,6 +104,16 @@ function mount() {
   const catToolbar = document.getElementById('cv-cat-toolbar')
   const catFavToolbar = document.getElementById('cv-cat-fav-toolbar')
   const catFavGenderSel = document.getElementById('cv-cat-fav-gender') as HTMLSelectElement | null
+  const favToggleAddBtn = document.getElementById('cv-fav-toggle-add')
+  const favAddForm = document.getElementById('cv-fav-add-form')
+  const favNameInput = document.getElementById('cv-fav-name') as HTMLInputElement | null
+  const favIdInput = document.getElementById('cv-fav-id') as HTMLInputElement | null
+  const favGenderInput = document.getElementById('cv-fav-gender') as HTMLSelectElement | null
+  const favCategoryInput = document.getElementById('cv-fav-category') as HTMLInputElement | null
+  const favDescInput = document.getElementById('cv-fav-desc') as HTMLInputElement | null
+  const favTagsInput = document.getElementById('cv-fav-tags') as HTMLInputElement | null
+  const favLangsInput = document.getElementById('cv-fav-langs') as HTMLInputElement | null
+  const favSubmitBtn = document.getElementById('cv-fav-submit')
   const catKeyInput = document.getElementById('cv-cat-key') as HTMLInputElement | null
   const catQueryInput = document.getElementById('cv-cat-query') as HTMLInputElement | null
   const catSortSel = document.getElementById('cv-cat-sort') as HTMLSelectElement | null
@@ -153,6 +163,7 @@ function mount() {
 
   let catalogMode: 'browse' | 'favs' = 'browse'
   let favGenderFilter: 'all' | 'male' | 'female' = 'all'
+  const editingFavIds = new Set<string>()
   let catalogResults: CatalogVoice[] = []
   let catalogPage = 1
   let catalogTotal = 0
@@ -207,6 +218,12 @@ function mount() {
     if (catQueryInput) catQueryInput.placeholder = t('ui.catalogPlaceholder', 'Search Fish voices...')
     if (catKeyInput) catKeyInput.placeholder = t('ui.fishKeyPlaceholder', 'Paste Fish Audio API key')
     if (catTagsInput) catTagsInput.placeholder = t('ui.tagsPlaceholder', 'Tags (comma-separated, e.g. female, calm)')
+    if (favNameInput) favNameInput.placeholder = t('ui.favNamePlaceholder', 'Name (optional)')
+    if (favIdInput) favIdInput.placeholder = t('ui.favIdPlaceholder', 'Voice ID (required)')
+    if (favCategoryInput) favCategoryInput.placeholder = t('ui.favCategoryPlaceholder', 'Category (optional)')
+    if (favDescInput) favDescInput.placeholder = t('ui.favDescPlaceholder', 'Description (e.g. gentle, tired)')
+    if (favTagsInput) favTagsInput.placeholder = t('ui.tagsPlaceholder', 'Tags (comma-separated, e.g. female, calm)')
+    if (favLangsInput) favLangsInput.placeholder = t('ui.favLangsPlaceholder', 'Languages (e.g. en, zh)')
     if (sndQueryInput) sndQueryInput.placeholder = t('ui.soundPlaceholder', 'Search sounds (e.g. rain, fireplace)...')
     if (sndKeyInput) sndKeyInput.placeholder = t('ui.freesoundKeyPlaceholder', 'Paste Freesound API key')
     renderProgress(lastProgress)
@@ -422,6 +439,7 @@ function mount() {
     if (!catListEl) return
     if (catToolbar) catToolbar.style.display = catalogMode === 'browse' ? '' : 'none'
     if (catFavToolbar) catFavToolbar.style.display = catalogMode === 'favs' ? 'flex' : 'none'
+    if (catFavToolbar) catFavToolbar.style.flexDirection = 'column'
     catListEl.innerHTML = ''
     const items = catalogMode === 'favs'
       ? favoriteVoices.filter((v) => {
@@ -595,26 +613,111 @@ function mount() {
       })
 
       if (catalogMode === 'favs') {
-        const gSel = document.createElement('select')
-        gSel.className = 'cv-input cv-select'
-        const gVal = inferVoiceGender(v)
-        for (const optDef of [
-          { value: '', label: t('ui.genderAny', 'Unspecified') },
-          { value: 'male', label: t('ui.genderMale', 'Male') },
-          { value: 'female', label: t('ui.genderFemale', 'Female') },
-        ]) {
-          const opt = document.createElement('option')
-          opt.value = optDef.value
-          opt.textContent = optDef.label
-          if (optDef.value === gVal) opt.selected = true
-          gSel.appendChild(opt)
-        }
-        gSel.addEventListener('change', () => {
-          v.gender = gSel.value === 'male' || gSel.value === 'female' ? gSel.value : ''
-          void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
+        const editToggle = document.createElement('button')
+        editToggle.type = 'button'
+        editToggle.className = 'cv-mini-btn'
+        editToggle.textContent = t('ui.edit', 'Edit')
+        const isEditing = editingFavIds.has(v.id)
+        editToggle.addEventListener('click', () => {
+          if (editingFavIds.has(v.id)) editingFavIds.delete(v.id)
+          else editingFavIds.add(v.id)
           renderCatalog()
         })
-        card.appendChild(gSel)
+        top.appendChild(editToggle)
+
+        if (isEditing) {
+          const editBox = document.createElement('div')
+          editBox.className = 'cv-list'
+
+          const eName = document.createElement('input')
+          eName.className = 'cv-input'
+          eName.maxLength = 128
+          eName.value = v.name
+          eName.placeholder = t('ui.favNamePlaceholder', 'Name (optional)')
+
+          const eId = document.createElement('input')
+          eId.className = 'cv-input'
+          eId.maxLength = 512
+          eId.value = v.id
+          eId.placeholder = t('ui.favIdPlaceholder', 'Voice ID (required)')
+
+          const eRow = document.createElement('div')
+          eRow.className = 'cv-controls-row'
+          const eGender = document.createElement('select')
+          eGender.className = 'cv-input cv-select'
+          const gVal = inferVoiceGender(v)
+          for (const optDef of [
+            { value: '', label: t('ui.genderAny', 'Unspecified') },
+            { value: 'male', label: t('ui.genderMale', 'Male') },
+            { value: 'female', label: t('ui.genderFemale', 'Female') },
+          ]) {
+            const opt = document.createElement('option')
+            opt.value = optDef.value
+            opt.textContent = optDef.label
+            if (optDef.value === gVal) opt.selected = true
+            eGender.appendChild(opt)
+          }
+          const eCat = document.createElement('input')
+          eCat.className = 'cv-input'
+          eCat.value = v.category || ''
+          eCat.placeholder = t('ui.favCategoryPlaceholder', 'Category (optional)')
+          eRow.appendChild(eGender)
+          eRow.appendChild(eCat)
+
+          const eDesc = document.createElement('input')
+          eDesc.className = 'cv-input'
+          eDesc.maxLength = 500
+          eDesc.value = v.description || ''
+          eDesc.placeholder = t('ui.favDescPlaceholder', 'Description (e.g. gentle, tired)')
+
+          const eRow2 = document.createElement('div')
+          eRow2.className = 'cv-controls-row'
+          const eTags = document.createElement('input')
+          eTags.className = 'cv-input'
+          eTags.value = (v.tags || []).join(', ')
+          eTags.placeholder = t('ui.tagsPlaceholder', 'Tags (comma-separated, e.g. female, calm)')
+          const eLangs = document.createElement('input')
+          eLangs.className = 'cv-input'
+          eLangs.value = (v.languages || (v.language ? v.language.split(',') : [])).map((x) => x.trim()).filter(Boolean).join(', ')
+          eLangs.placeholder = t('ui.favLangsPlaceholder', 'Languages (e.g. en, zh)')
+          eRow2.appendChild(eTags)
+          eRow2.appendChild(eLangs)
+
+          const eSave = document.createElement('button')
+          eSave.type = 'button'
+          eSave.className = 'cv-btn cv-btn-primary'
+          eSave.textContent = t('ui.saveFavorite', 'Save Favorite')
+          eSave.addEventListener('click', () => {
+            const nextId = eId.value.trim()
+            if (!nextId) {
+              tavo.utils?.toast?.(t('ui.favIdRequired', 'Voice ID is required.'))
+              eId.focus()
+              return
+            }
+            const oldId = v.id
+            v.id = nextId
+            v.name = eName.value.trim() || nextId
+            v.gender = eGender.value === 'male' || eGender.value === 'female' ? eGender.value : ''
+            v.category = eCat.value.trim()
+            v.description = eDesc.value.trim()
+            v.tags = eTags.value.split(',').map((x) => x.trim()).filter(Boolean)
+            v.languages = eLangs.value.split(',').map((x) => x.trim()).filter(Boolean)
+            v.language = v.languages.join(', ')
+            editingFavIds.delete(oldId)
+            rememberVoiceName(v.id, v.name)
+            void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
+            renderCatalog()
+            renderCast()
+          })
+
+          editBox.appendChild(eName)
+          editBox.appendChild(eId)
+          editBox.appendChild(eRow)
+          editBox.appendChild(eDesc)
+          editBox.appendChild(eRow2)
+          editBox.appendChild(eSave)
+          card.appendChild(editBox)
+        }
       }
 
       card.appendChild(assignSel)
@@ -1456,6 +1559,45 @@ function mount() {
     const val = catFavGenderSel.value
     favGenderFilter = val === 'male' || val === 'female' ? val : 'all'
     renderCatalog()
+  })
+  favToggleAddBtn?.addEventListener('click', () => {
+    if (!favAddForm) return
+    favAddForm.style.display = favAddForm.style.display === 'none' ? '' : 'none'
+  })
+  favSubmitBtn?.addEventListener('click', () => {
+    const id = favIdInput?.value.trim() || ''
+    if (!id) {
+      tavo.utils?.toast?.(t('ui.favIdRequired', 'Voice ID is required.'))
+      favIdInput?.focus()
+      return
+    }
+    const langs = (favLangsInput?.value || '').split(',').map((s) => s.trim()).filter(Boolean)
+    const tags = (favTagsInput?.value || '').split(',').map((s) => s.trim()).filter(Boolean)
+    const genderRaw = favGenderInput?.value || ''
+    const nextVoice: CatalogVoice = {
+      id,
+      name: favNameInput?.value.trim() || id,
+      provider: 'fish',
+      gender: genderRaw === 'male' || genderRaw === 'female' ? genderRaw : '',
+      category: favCategoryInput?.value.trim() || '',
+      description: favDescInput?.value.trim() || '',
+      tags,
+      languages: langs,
+      language: langs.join(', '),
+    }
+    favoriteVoices = favoriteVoices.filter((f) => f.id !== id)
+    favoriteVoices.unshift(nextVoice)
+    rememberVoiceName(nextVoice.id, nextVoice.name)
+    void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
+    if (favNameInput) favNameInput.value = ''
+    if (favIdInput) favIdInput.value = ''
+    if (favCategoryInput) favCategoryInput.value = ''
+    if (favDescInput) favDescInput.value = ''
+    if (favTagsInput) favTagsInput.value = ''
+    if (favLangsInput) favLangsInput.value = ''
+    if (favAddForm) favAddForm.style.display = 'none'
+    renderCatalog()
+    renderCast()
   })
   catSearchBtn?.addEventListener('click', () => void runCatalogSearch(1))
   catPrevBtn?.addEventListener('click', () => {

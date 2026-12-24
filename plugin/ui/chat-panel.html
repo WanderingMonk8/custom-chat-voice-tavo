@@ -119,12 +119,33 @@
           </div>
           <input id="cv-cat-tags" class="cv-input" type="text" placeholder="Tags (comma-separated, e.g. female, calm)">
         </div>
-        <div id="cv-cat-fav-toolbar" class="cv-controls-row" style="display:none;">
-          <select id="cv-cat-fav-gender" class="cv-input cv-select">
-            <option value="all" data-i18n="ui.genderAll">All voices</option>
-            <option value="male" data-i18n="ui.genderMale">Male</option>
-            <option value="female" data-i18n="ui.genderFemale">Female</option>
-          </select>
+        <div id="cv-cat-fav-toolbar" class="cv-list" style="display:none;">
+          <div class="cv-controls-row">
+            <select id="cv-cat-fav-gender" class="cv-input cv-select">
+              <option value="all" data-i18n="ui.genderAll">All voices</option>
+              <option value="male" data-i18n="ui.genderMale">Male</option>
+              <option value="female" data-i18n="ui.genderFemale">Female</option>
+            </select>
+            <button id="cv-fav-toggle-add" class="cv-btn cv-btn-compact" type="button" data-i18n="ui.addFavorite">+ Add</button>
+          </div>
+          <div id="cv-fav-add-form" class="cv-card" style="display:none;">
+            <input id="cv-fav-name" class="cv-input" type="text" maxlength="128" placeholder="Name (optional)">
+            <input id="cv-fav-id" class="cv-input" type="text" maxlength="512" placeholder="Voice ID (required)">
+            <div class="cv-controls-row">
+              <select id="cv-fav-gender" class="cv-input cv-select">
+                <option value="" data-i18n="ui.genderAny">Unspecified</option>
+                <option value="male" data-i18n="ui.genderMale">Male</option>
+                <option value="female" data-i18n="ui.genderFemale">Female</option>
+              </select>
+              <input id="cv-fav-category" class="cv-input" type="text" placeholder="Category (optional)">
+            </div>
+            <input id="cv-fav-desc" class="cv-input" type="text" maxlength="500" placeholder="Description (e.g. gentle, tired)">
+            <div class="cv-controls-row">
+              <input id="cv-fav-tags" class="cv-input" type="text" placeholder="Tags (comma-separated)">
+              <input id="cv-fav-langs" class="cv-input" type="text" placeholder="Languages (e.g. en, zh)">
+            </div>
+            <button id="cv-fav-submit" class="cv-btn cv-btn-primary" type="button" data-i18n="ui.saveFavorite">Save Favorite</button>
+          </div>
         </div>
         <div id="cv-cat-list" class="cv-list"></div>
         <div id="cv-cat-pager" class="cv-controls-row" style="display:none; align-items:center;">
