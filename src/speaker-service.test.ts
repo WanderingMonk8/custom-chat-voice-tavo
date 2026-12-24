@@ -15,6 +15,7 @@ const baseConfig: PluginConfig = {
   apiKey: '',
   model: '',
   narratorVoice: 'alloy',
+  userVoice: '',
   enabled: true,
   autoplay: false,
   autoplayDelaySeconds: 0,
@@ -32,6 +33,7 @@ const baseConfig: PluginConfig = {
 
 const baseState: ChatVoiceState = {
   narratorVoice: 'narrator-v',
+  userVoice: 'user-v',
   cast: [
     { id: '1', name: 'Alice Vance / Alice', voice: 'alice-v', source: 'card' },
     { id: '2', name: 'Bob / The guard', voice: 'bob-v', source: 'card' },

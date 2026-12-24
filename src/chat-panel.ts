@@ -60,6 +60,8 @@ function mount() {
   const addCharBtn = document.getElementById('cv-add-char')
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
   const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
+  const userInput = document.getElementById('cv-user-voice') as HTMLInputElement | null
+  const userFavSel = document.getElementById('cv-user-fav') as HTMLSelectElement | null
   const castListEl = document.getElementById('cv-cast-list')
   const savedListEl = document.getElementById('cv-saved-list')
   const debugListEl = document.getElementById('cv-debug-list')
@@ -91,7 +93,7 @@ function mount() {
 
   const player = new ChatVoiceAudioPlayer()
   const soundPlayer = new SoundPreviewPlayer()
-  let state: ChatVoiceState = { narratorVoice: '', cast: [] }
+  let state: ChatVoiceState = { narratorVoice: '', userVoice: '', cast: [] }
   let saved: SavedRecordingEntry[] = []
   let debugEntries: string[] = []
   let activeChatId = ''
@@ -123,6 +125,9 @@ function mount() {
     closeBtn?.setAttribute('aria-label', t('ui.closeAria', 'Close'))
     if (narratorInput) {
       narratorInput.placeholder = t('ui.voicePlaceholder', 'Voice ID / name')
+    }
+    if (userInput) {
+      userInput.placeholder = t('ui.voicePlaceholder', 'Voice ID / name')
     }
     if (catQueryInput) catQueryInput.placeholder = t('ui.catalogPlaceholder', 'Search voices...')
     if (sndQueryInput) sndQueryInput.placeholder = t('ui.soundPlaceholder', 'Search sounds (e.g. rain, fireplace)...')
@@ -198,6 +203,14 @@ function mount() {
       populateFavoriteSelect(narratorFavSel, state.narratorVoice, (voiceId) => {
         state.narratorVoice = voiceId
         if (narratorInput) narratorInput.value = voiceId
+        void persistState()
+      })
+    }
+    if (userInput) userInput.value = state.userVoice
+    if (userFavSel) {
+      populateFavoriteSelect(userFavSel, state.userVoice, (voiceId) => {
+        state.userVoice = voiceId
+        if (userInput) userInput.value = voiceId
         void persistState()
       })
     }
@@ -335,6 +348,11 @@ function mount() {
       narOpt.textContent = t('ui.narratorLabel', 'Narrator')
       assignSel.appendChild(narOpt)
 
+      const userOpt = document.createElement('option')
+      userOpt.value = '__user__'
+      userOpt.textContent = t('ui.userLabel', 'User')
+      assignSel.appendChild(userOpt)
+
       for (const m of state.cast) {
         const opt = document.createElement('option')
         opt.value = m.id
@@ -352,6 +370,14 @@ function mount() {
           tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to Narrator.`, {
             voice: v.name,
             target: t('ui.narratorLabel', 'Narrator'),
+          }))
+        } else if (target === '__user__') {
+          state.userVoice = v.id
+          void persistState()
+          renderCast()
+          tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to User.`, {
+            voice: v.name,
+            target: t('ui.userLabel', 'User'),
           }))
         } else {
           const member = state.cast.find((m) => m.id === target)
@@ -854,6 +880,10 @@ function mount() {
 
   narratorInput?.addEventListener('change', () => {
     state.narratorVoice = narratorInput.value.trim()
+    void persistState()
+  })
+  userInput?.addEventListener('change', () => {
+    state.userVoice = userInput.value.trim()
     void persistState()
   })
 

@@ -9,6 +9,7 @@ export interface PluginConfig {
   apiKey: string
   model: string
   narratorVoice: string
+  userVoice: string
   enabled: boolean
   autoplay: boolean
   autoplayDelaySeconds: number
@@ -34,6 +35,7 @@ export interface CastMember {
 
 export interface ChatVoiceState {
   narratorVoice: string
+  userVoice: string
   cast: CastMember[]
   lastScannedAt?: string
 }
@@ -93,6 +95,7 @@ export function readPluginConfig(): PluginConfig {
     apiKey: str('apiKey'),
     model: str('model'),
     narratorVoice: str('narratorVoice'),
+    userVoice: str('userVoice'),
     enabled: bool('enabled', true),
     autoplay: bool('autoplay', false),
     autoplayDelaySeconds: num('autoplayDelaySeconds', 0, 0, 30),
@@ -117,6 +120,7 @@ export async function loadChatState(): Promise<ChatVoiceState> {
     if (stored && typeof stored === 'object') {
       return {
         narratorVoice: typeof stored.narratorVoice === 'string' ? stored.narratorVoice : '',
+        userVoice: typeof stored.userVoice === 'string' ? stored.userVoice : '',
         cast: Array.isArray(stored.cast)
           ? stored.cast
               .filter((item): item is CastMember => Boolean(item && typeof item.name === 'string'))
@@ -134,7 +138,7 @@ export async function loadChatState(): Promise<ChatVoiceState> {
   } catch {
     // Fall back to empty state during chat transitions.
   }
-  return { narratorVoice: '', cast: [] }
+  return { narratorVoice: '', userVoice: '', cast: [] }
 }
 
 export async function saveChatState(state: ChatVoiceState): Promise<void> {

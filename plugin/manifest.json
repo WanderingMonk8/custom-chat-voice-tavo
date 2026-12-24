@@ -2,7 +2,7 @@
   "specVersion": 2,
   "id": "com.wanderingmonk8.chat-voice",
   "name": { "$t": "plugin.name" },
-  "version": "1.3.2",
+  "version": "1.3.3",
   "author": "WanderingMonk8",
   "description": { "$t": "plugin.description" },
   "releaseNotes": { "$t": "plugin.releaseNotes" },
@@ -101,6 +101,13 @@
           "key": "narratorVoice",
           "label": { "$t": "settings.narratorVoice" },
           "placeholder": { "$t": "settings.narratorVoicePlaceholder" },
+          "default": ""
+        },
+        {
+          "type": "text",
+          "key": "userVoice",
+          "label": { "$t": "settings.userVoice" },
+          "placeholder": { "$t": "settings.userVoicePlaceholder" },
           "default": ""
         },
         { "type": "header", "label": { "$t": "settings.sectionFeatures" } },

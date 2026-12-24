@@ -409,6 +409,7 @@ export async function prepareMessageForPlayback(
   if (!cleaned) return { segments: [], debug: [] }
 
   const narratorVoice = state.narratorVoice || config.narratorVoice
+  const userVoice = state.userVoice || config.userVoice || narratorVoice
   const chunks = splitIntoChunks(cleaned, state.cast)
   if (!chunks.length) {
     return {
@@ -458,7 +459,7 @@ export async function prepareMessageForPlayback(
     }
 
     const member = findMemberByName(speaker, state.cast)
-    const voice = member?.voice || narratorVoice
+    const voice = member?.voice || (speaker.toLowerCase() === 'user' ? userVoice : narratorVoice)
     const spokenText = applyVocalTag(chunk.text, config.vocalTagMode)
 
     rawSegments.push({
