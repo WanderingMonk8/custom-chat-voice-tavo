@@ -1,5 +1,6 @@
 import './tavo-types'
 import { readPluginConfig } from './config'
+import { translate } from './i18n'
 
 let autoplayTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -21,7 +22,7 @@ tavo.plugin.onSidebarAction('scan-cast', () => {
 tavo.plugin.onLastMessageAction('play-last', async (payload) => {
   const cfg = readPluginConfig()
   if (!cfg.enabled) {
-    tavo.utils?.toast?.('Chat Voice is disabled in plugin settings.')
+    tavo.utils?.toast?.(translate('ui.disabledToast', 'Chat Voice is disabled in plugin settings.'))
     return
   }
   tavo.plugin.emit('cv-play-message', {

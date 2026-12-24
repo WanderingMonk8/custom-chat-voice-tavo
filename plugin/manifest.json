@@ -2,7 +2,7 @@
   "specVersion": 2,
   "id": "com.wanderingmonk8.chat-voice",
   "name": { "$t": "plugin.name" },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "WanderingMonk8",
   "description": { "$t": "plugin.description" },
   "releaseNotes": { "$t": "plugin.releaseNotes" },
@@ -11,7 +11,8 @@
   "localization": {
     "defaultLocale": "en",
     "resources": {
-      "en": "locales/en.json"
+      "en": "locales/en.json",
+      "zh-CN": "locales/zh-CN.json"
     }
   },
   "permissions": ["message", "generate", "variable", "file", "network"],
@@ -43,6 +44,18 @@
     ],
     "settings": {
       "schema": [
+        { "type": "header", "label": { "$t": "settings.sectionMain" } },
+        {
+          "type": "select",
+          "key": "uiLanguage",
+          "label": { "$t": "settings.uiLanguage" },
+          "default": "system",
+          "options": [
+            { "value": "system", "label": { "$t": "uiLanguages.system" } },
+            { "value": "en", "label": { "$t": "uiLanguages.en" } },
+            { "value": "zh-CN", "label": { "$t": "uiLanguages.zh-CN" } }
+          ]
+        },
         { "type": "header", "label": { "$t": "settings.sectionProvider" } },
         {
           "type": "info",

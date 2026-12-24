@@ -2,7 +2,7 @@
   "plugin": {
     "name": "Chat Voice",
     "description": "Multi-speaker AI roleplay TTS with automatic card-cast detection, Jev speaker attribution, vocal tags, dynamic concurrency, 429 rate-limit pacing, and RMS loudness normalization. Uses direct BYOK HTTP + Web Audio (Route B).",
-    "releaseNotes": "Initial Tavo port of WanderingMonk8/custom_voice (Route B BYOK Web Audio engine)."
+    "releaseNotes": "Added UI language setting (System / English / Simplified Chinese) and Simplified Chinese localization."
   },
   "actions": {
     "openPanel": "Open Chat Voice",
@@ -15,6 +15,11 @@
     "fish": "Fish Audio (S2)",
     "gemini": "Google Gemini TTS"
   },
+  "uiLanguages": {
+    "system": "System (follow Tavo)",
+    "en": "English",
+    "zh-CN": "简体中文 (Simplified Chinese)"
+  },
   "vocalTagModes": {
     "off": "Off",
     "gemini": "Gemini (square brackets)",
@@ -22,6 +27,8 @@
     "fish_s2": "Fish S2"
   },
   "settings": {
+    "sectionMain": "Main",
+    "uiLanguage": "UI Language",
     "sectionProvider": "TTS Provider (BYOK)",
     "corsInfo": "Direct browser requests depend on provider CORS headers. API keys are stored in Tavo plugin settings (not an encrypted enclave).",
     "provider": "TTS Provider",
@@ -52,6 +59,8 @@
   "ui": {
     "title": "Chat Voice",
     "fabAria": "Open Chat Voice",
+    "fabTitle": "Chat Voice (drag to move)",
+    "closeAria": "Close",
     "tabPlayback": "Playback",
     "tabCast": "Cast",
     "tabSaved": "Saved",
@@ -61,6 +70,7 @@
     "scan": "Scan Card",
     "scanning": "Scanning...",
     "addCharacter": "Add Character",
+    "newCharacterName": "New Character",
     "resetFab": "Reset Button Position",
     "noCast": "No cast yet. Click Scan Card or add a character manually.",
     "noSaved": "No saved recordings yet. Enable Save completed WAV recordings in plugin settings.",
@@ -72,6 +82,13 @@
     "statusPlaying": "Playing",
     "statusSynthesizing": "Synthesizing",
     "statusStopped": "Stopped",
-    "statusError": "Error"
+    "statusError": "Error",
+    "attributing": "Attributing speakers...",
+    "noMessageText": "No message text found.",
+    "disabledToast": "Chat Voice is disabled in plugin settings.",
+    "savedItemMeta": "Msg {id} · {duration}s · {size} KB",
+    "savedWavLabel": "Saved WAV",
+    "scanSuccessToast": "Chat Voice: found {count} character(s).",
+    "scanFailedToast": "Scan failed: {error}"
   }
 }

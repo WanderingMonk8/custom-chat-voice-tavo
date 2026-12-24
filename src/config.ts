@@ -1,7 +1,9 @@
 export type TtsProviderId = 'openai' | 'elevenlabs' | 'fish' | 'gemini'
 export type VocalTagMode = 'off' | 'gemini' | 'gemini38' | 'fish_s2'
+export type UiLanguage = 'system' | 'en' | 'zh-CN'
 
 export interface PluginConfig {
+  uiLanguage: UiLanguage
   provider: TtsProviderId
   baseUrl: string
   apiKey: string
@@ -65,6 +67,10 @@ export function readPluginConfig(): PluginConfig {
     return Math.min(max, Math.max(min, val))
   }
 
+  const langRaw = str('uiLanguage', 'system')
+  const uiLanguage: UiLanguage =
+    langRaw === 'en' || langRaw === 'zh-CN' ? langRaw : 'system'
+
   const providerRaw = str('provider', 'openai')
   const provider: TtsProviderId =
     providerRaw === 'elevenlabs' || providerRaw === 'fish' || providerRaw === 'gemini'
@@ -78,6 +84,7 @@ export function readPluginConfig(): PluginConfig {
       : 'off'
 
   return {
+    uiLanguage,
     provider,
     baseUrl: str('baseUrl'),
     apiKey: str('apiKey'),

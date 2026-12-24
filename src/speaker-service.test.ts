@@ -3,8 +3,12 @@ import test from 'node:test'
 import { stripTrackerAndHtml, prepareMessageForPlayback } from './speaker-service.ts'
 import { splitTextIntoSegments } from './audio-player.ts'
 import type { ChatVoiceState, PluginConfig } from './config.ts'
+import { translate } from './i18n.ts'
+import enCatalog from '../plugin/locales/en.json'
+import zhCNCatalog from '../plugin/locales/zh-CN.json'
 
 const baseConfig: PluginConfig = {
+  uiLanguage: 'system',
   provider: 'openai',
   baseUrl: '',
   apiKey: '',
@@ -103,4 +107,32 @@ test('splitTextIntoSegments chunks long paragraphs below maxChars', () => {
   for (const c of chunks) {
     assert.ok(c.text.length <= 160)
   }
+})
+
+function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const out: string[] = []
+  for (const [k, v] of Object.entries(obj)) {
+    const path = prefix ? `${prefix}.${k}` : k
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      out.push(...collectKeys(v as Record<string, unknown>, path))
+    } else {
+      out.push(path)
+    }
+  }
+  return out.sort()
+}
+
+test('zh-CN locale catalog matches en locale catalog keys exactly', () => {
+  const enKeys = collectKeys(enCatalog as Record<string, unknown>)
+  const zhKeys = collectKeys(zhCNCatalog as Record<string, unknown>)
+  assert.deepEqual(zhKeys, enKeys)
+})
+
+test('translate resolves explicit zh-CN/en overrides and interpolates params', () => {
+  assert.equal(translate('settings.sectionMain', 'Main', undefined, 'en'), 'Main')
+  assert.equal(translate('settings.sectionMain', 'Main', undefined, 'zh-CN'), '主要')
+  assert.equal(
+    translate('ui.scanSuccessToast', 'fallback', { count: 3 }, 'zh-CN'),
+    'Chat Voice：共识别到 3 个角色。',
+  )
 })

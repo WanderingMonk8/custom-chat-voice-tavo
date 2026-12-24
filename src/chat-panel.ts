@@ -16,20 +16,15 @@ import {
   prepareMessageForPlayback,
   scanActiveCardCast,
 } from './speaker-service'
+import { translate } from './i18n'
 
 interface FabPosition {
   left: number
   top: number
 }
 
-function t(key: string, fallback: string): string {
-  try {
-    const val = tavo.plugin.i18n?.t(key)
-    if (typeof val === 'string' && val && val !== key) return val
-  } catch {
-    // ignore
-  }
-  return fallback
+function t(key: string, fallback: string, params?: Record<string, string | number>): string {
+  return translate(key, fallback, params)
 }
 
 function mount() {
@@ -74,6 +69,8 @@ function mount() {
       if (key) el.textContent = t(key, el.textContent || key)
     })
     fab.setAttribute('aria-label', t('ui.fabAria', 'Open Chat Voice'))
+    fab.setAttribute('title', t('ui.fabTitle', 'Chat Voice (drag to move)'))
+    closeBtn?.setAttribute('aria-label', t('ui.closeAria', 'Close'))
     if (narratorInput) {
       narratorInput.placeholder = t('ui.voicePlaceholder', 'Voice ID / name')
     }
@@ -188,7 +185,11 @@ function mount() {
       const label = document.createElement('div')
       label.style.flex = '1'
       label.style.fontSize = '11.5px'
-      label.textContent = `Msg ${entry.messageId} · ${entry.durationSeconds}s · ${Math.round(entry.bytes / 1024)} KB`
+      label.textContent = t('ui.savedItemMeta', `Msg ${entry.messageId} · ${entry.durationSeconds}s · ${Math.round(entry.bytes / 1024)} KB`, {
+        id: entry.messageId,
+        duration: entry.durationSeconds,
+        size: Math.round(entry.bytes / 1024),
+      })
 
       const playBtn = document.createElement('button')
       playBtn.className = 'cv-btn'
@@ -238,6 +239,7 @@ function mount() {
   const setOpen = (open: boolean) => {
     root.dataset.open = open ? 'true' : 'false'
     if (open) {
+      updateTranslations()
       void refreshSaved()
     }
   }
@@ -290,7 +292,7 @@ function mount() {
       messageId,
       currentSegment: 0,
       totalSegments: 0,
-      detail: 'Attributing speakers...',
+      detail: t('ui.attributing', 'Attributing speakers...'),
     })
 
     const msg =
@@ -305,7 +307,7 @@ function mount() {
         messageId,
         currentSegment: 0,
         totalSegments: 0,
-        detail: 'No message text found.',
+        detail: t('ui.noMessageText', 'No message text found.'),
       })
       return
     }
@@ -349,11 +351,11 @@ function mount() {
       await persistState()
       renderCast()
       pushDebug(`Scanned card cast: ${nextCast.length} member(s).`)
-      tavo.utils?.toast?.(`Chat Voice: found ${nextCast.length} character(s).`)
+      tavo.utils?.toast?.(t('ui.scanSuccessToast', `Chat Voice: found ${nextCast.length} character(s).`, { count: nextCast.length }))
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       pushDebug(`Card scan failed: ${msg}`)
-      tavo.utils?.toast?.(`Scan failed: ${msg}`)
+      tavo.utils?.toast?.(t('ui.scanFailedToast', `Scan failed: ${msg}`, { error: msg }))
     } finally {
       if (scanBtn) {
         scanBtn.disabled = false
@@ -470,7 +472,7 @@ function mount() {
   addCharBtn?.addEventListener('click', () => {
     const member: CastMember = {
       id: `manual_${Date.now()}`,
-      name: 'New Character',
+      name: t('ui.newCharacterName', 'New Character'),
       voice: '',
       source: 'manual',
     }
