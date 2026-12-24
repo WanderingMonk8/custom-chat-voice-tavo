@@ -364,8 +364,9 @@ function mount() {
         renderCast()
       })
     }
+    const ghosts = Array.isArray(state.ghosts) ? (state.ghosts as Array<Record<string, any>>) : []
     castListEl.innerHTML = ''
-    if (!state.cast.length) {
+    if (!state.cast.length && !ghosts.length) {
       const empty = document.createElement('div')
       empty.className = 'cv-empty'
       empty.textContent = t('ui.noCast', 'No cast yet. Click Scan Card or add a character manually.')
@@ -431,6 +432,83 @@ function mount() {
       card.appendChild(voiceInput)
       wireRevealVoiceField(nameBtn, voiceInput, member.voice)
       card.appendChild(favSel)
+      castListEl.appendChild(card)
+    }
+
+    // Active temporary (ghost) voices — shown in red; double-click promotes to full cast
+    for (const ghost of ghosts) {
+      if (!ghost || typeof ghost.id !== 'string' || typeof ghost.voiceId !== 'string') continue
+      const card = document.createElement('div')
+      card.className = 'cv-card cv-card-ghost'
+      card.title = t('ui.ghostHint', 'Double-click to promote to full cast')
+
+      const displayName =
+        (typeof ghost.label === 'string' && ghost.label.trim()) ||
+        (Array.isArray(ghost.aliases) && ghost.aliases.length > 0 ? String(ghost.aliases[0]) : '') ||
+        'Unnamed speaker'
+
+      const topRow = document.createElement('div')
+      topRow.className = 'cv-card-row'
+
+      const nameEl = document.createElement('div')
+      nameEl.className = 'cv-ghost-name'
+      nameEl.textContent = displayName
+      nameEl.title = t('ui.ghostHint', 'Double-click to promote to full cast')
+
+      const promote = () => {
+        const aliasList = [
+          displayName,
+          ...(Array.isArray(ghost.aliases) ? ghost.aliases.map((a: unknown) => String(a).trim()) : []),
+        ].filter((a, i, arr) => a && arr.findIndex((x) => x.toLowerCase() === a.toLowerCase()) === i)
+        const promoted: CastMember = {
+          id: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: aliasList.join(' / '),
+          voice: ghost.voiceId,
+          source: 'manual',
+        }
+        state.cast.push(promoted)
+        state.ghosts = ghosts.filter((g) => g.id !== ghost.id)
+        void persistState()
+        renderCast()
+        tavo.utils?.toast?.(t('ui.ghostPromotedToast', `Promoted ${displayName} to full cast.`, { name: displayName }))
+      }
+      card.addEventListener('dblclick', promote)
+
+      const delBtn = document.createElement('button')
+      delBtn.className = 'cv-del-btn'
+      delBtn.type = 'button'
+      delBtn.textContent = '×'
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation()
+        state.ghosts = ghosts.filter((g) => g.id !== ghost.id)
+        void persistState()
+        renderCast()
+      })
+
+      topRow.appendChild(nameEl)
+      topRow.appendChild(delBtn)
+      card.appendChild(topRow)
+
+      const voiceInput = document.createElement('input')
+      voiceInput.className = 'cv-input'
+      voiceInput.value = ghost.voiceId
+      voiceInput.addEventListener('change', () => {
+        ghost.voiceId = voiceInput.value.trim()
+        void persistState()
+        renderCast()
+      })
+
+      const nameBtn = document.createElement('button')
+      nameBtn.type = 'button'
+      nameBtn.className = 'cv-input'
+      nameBtn.style.textAlign = 'left'
+      nameBtn.style.color = '#fca5a5'
+      nameBtn.style.cursor = 'pointer'
+      nameBtn.style.display = 'none'
+
+      card.appendChild(nameBtn)
+      card.appendChild(voiceInput)
+      wireRevealVoiceField(nameBtn, voiceInput, ghost.voiceId)
       castListEl.appendChild(card)
     }
   }

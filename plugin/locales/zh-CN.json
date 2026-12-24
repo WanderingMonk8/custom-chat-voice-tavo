@@ -132,6 +132,8 @@
   "ui.newCharacterName": "新角色",
   "ui.resetFab": "重置悬浮按钮位置",
   "ui.noCast": "暂无角色。点击“扫描角色卡”或手动添加角色。",
+  "ui.ghostHint": "双击转为正式角色",
+  "ui.ghostPromotedToast": "已将 {name} 转为正式角色。",
   "ui.noSaved": "暂无已保存录音。请在插件设置中开启“在本地保存完整 WAV 录音”。",
   "ui.noDebug": "暂无调试记录。",
   "ui.narratorLabel": "旁白",

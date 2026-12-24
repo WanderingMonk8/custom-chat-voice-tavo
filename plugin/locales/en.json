@@ -132,6 +132,8 @@
   "ui.newCharacterName": "New Character",
   "ui.resetFab": "Reset Button Position",
   "ui.noCast": "No cast yet. Click Scan Card or add a character manually.",
+  "ui.ghostHint": "Double-click to promote to full cast",
+  "ui.ghostPromotedToast": "Promoted {name} to full cast.",
   "ui.noSaved": "No saved recordings yet. Enable Save completed WAV recordings in plugin settings.",
   "ui.noDebug": "No debug entries yet.",
   "ui.narratorLabel": "Narrator",
