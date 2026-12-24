@@ -55,7 +55,19 @@
           <button id="cv-scan" class="cv-btn cv-btn-primary" type="button" data-i18n="ui.scan">Scan Card</button>
           <button id="cv-add-char" class="cv-btn" type="button" data-i18n="ui.addCharacter">Add Character</button>
         </div>
-        <button id="cv-auto-cast" class="cv-btn" type="button" data-i18n="ui.autoCast">Auto-Cast Voices</button>
+        <div class="cv-card">
+          <div class="cv-field-head">
+            <label class="cv-check">
+              <input id="cv-auto-cast-toggle" type="checkbox" checked>
+              <span data-i18n="ui.autoCastToggle">Auto-cast missing voices</span>
+            </label>
+            <button id="cv-auto-cast" class="cv-mini-btn" type="button" data-i18n="ui.autoCastRunNow">Run</button>
+          </div>
+          <select id="cv-auto-cast-pool" class="cv-input cv-select">
+            <option value="favorite" data-i18n="autoCastPools.favorite">Favorite voices</option>
+            <option value="community" data-i18n="autoCastPools.community">Fish Audio community</option>
+          </select>
+        </div>
         <div class="cv-field">
           <div class="cv-field-head">
             <span class="cv-field-label" data-i18n="ui.narratorLabel">Narrator</span>

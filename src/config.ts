@@ -64,8 +64,14 @@ export interface SavedRecordingEntry {
 
 export const CHAT_STATE_KEY = 'chatVoice.state'
 export const GLOBAL_VOICES_KEY = 'chatVoice.globalVoices'
+export const GLOBAL_AUTO_CAST_KEY = 'chatVoice.autoCastPrefs'
 export const GLOBAL_SAVED_KEY = 'chatVoice.savedRecordings'
 export const GLOBAL_FAB_POS_KEY = 'chatVoice.fabPosition'
+
+export interface AutoCastPrefs {
+  enabled: boolean
+  pool: 'favorite' | 'community'
+}
 
 export function readPluginConfig(): PluginConfig {
   const raw = tavo.plugin.config.all()
@@ -176,6 +182,25 @@ export async function loadGlobalVoices(): Promise<GlobalDefaultVoices> {
 
 export async function saveGlobalVoices(voices: GlobalDefaultVoices): Promise<void> {
   await tavo.variable.set(GLOBAL_VOICES_KEY, voices, 'global')
+}
+
+export async function loadAutoCastPrefs(defaults: AutoCastPrefs): Promise<AutoCastPrefs> {
+  try {
+    const raw = (await tavo.variable.get(GLOBAL_AUTO_CAST_KEY, 'global')) as Partial<AutoCastPrefs> | null
+    if (raw && typeof raw === 'object') {
+      return {
+        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
+        pool: raw.pool === 'community' || raw.pool === 'favorite' ? raw.pool : defaults.pool,
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return defaults
+}
+
+export async function saveAutoCastPrefs(prefs: AutoCastPrefs): Promise<void> {
+  await tavo.variable.set(GLOBAL_AUTO_CAST_KEY, prefs, 'global')
 }
 
 export async function loadSavedRecordings(): Promise<SavedRecordingEntry[]> {

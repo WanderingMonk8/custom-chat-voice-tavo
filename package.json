@@ -1,6 +1,6 @@
 {
   "name": "custom-chat-voice-tavo",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "private": true,
   "type": "module",
   "description": "Multi-speaker AI roleplay TTS plugin for Tavo (Route B: direct BYOK Web Audio), ported from WanderingMonk8/custom_voice.",

@@ -111,6 +111,8 @@
   "ui.scanning": "Scanning...",
   "ui.addCharacter": "Add Character",
   "ui.autoCast": "Auto-Cast Voices",
+  "ui.autoCastToggle": "Auto-cast missing voices",
+  "ui.autoCastRunNow": "Run",
   "ui.autoCasting": "Casting...",
   "ui.autoCastDoneToast": "Auto-cast assigned {count} voice(s).",
   "ui.autoCastNoneToast": "No missing voices or no unused voices available in the selected pool.",

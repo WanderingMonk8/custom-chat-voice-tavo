@@ -111,6 +111,8 @@
   "ui.scanning": "正在扫描...",
   "ui.addCharacter": "添加角色",
   "ui.autoCast": "自动选配音色",
+  "ui.autoCastToggle": "自动选配未分配音色",
+  "ui.autoCastRunNow": "立即执行",
   "ui.autoCasting": "正在选配...",
   "ui.autoCastDoneToast": "自动选配已分配 {count} 个音色。",
   "ui.autoCastNoneToast": "没有待分配的角色或音色池中没有可用音色。",

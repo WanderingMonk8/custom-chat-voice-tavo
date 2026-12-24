@@ -1,13 +1,16 @@
 import './tavo-types'
 import {
   GLOBAL_FAB_POS_KEY,
+  loadAutoCastPrefs,
   loadChatState,
   loadGlobalVoices,
   loadSavedRecordings,
   readPluginConfig,
+  saveAutoCastPrefs,
   saveChatState,
   saveGlobalVoices,
   saveSavedRecordings,
+  type AutoCastPrefs,
   type CastMember,
   type ChatVoiceState,
   type GlobalDefaultVoices,
@@ -73,6 +76,8 @@ function mount() {
   const resetFabBtn = document.getElementById('cv-reset-fab')
   const scanBtn = document.getElementById('cv-scan') as HTMLButtonElement | null
   const addCharBtn = document.getElementById('cv-add-char')
+  const autoCastToggle = document.getElementById('cv-auto-cast-toggle') as HTMLInputElement | null
+  const autoCastPoolSel = document.getElementById('cv-auto-cast-pool') as HTMLSelectElement | null
   const autoCastBtn = document.getElementById('cv-auto-cast') as HTMLButtonElement | null
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
   const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
@@ -133,6 +138,7 @@ function mount() {
   const soundPlayer = new SoundPreviewPlayer()
   let state: ChatVoiceState = { narratorVoice: '', userVoice: '', useGlobalNarrator: true, useGlobalUser: true, cast: [] }
   let globalVoices: GlobalDefaultVoices = { narratorVoice: '', userVoice: '' }
+  let autoCastPrefs: AutoCastPrefs = { enabled: true, pool: 'favorite' }
   let saved: SavedRecordingEntry[] = []
   let debugEntries: string[] = []
   let activeChatId = ''
@@ -244,6 +250,11 @@ function mount() {
 
   const renderCast = () => {
     if (!castListEl) return
+    if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
+    if (autoCastPoolSel) {
+      autoCastPoolSel.value = autoCastPrefs.pool
+      autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    }
     const cfg = readPluginConfig()
     const useGN = state.useGlobalNarrator !== false
     const useGU = state.useGlobalUser !== false
@@ -773,7 +784,12 @@ function mount() {
     catSearchBtn.disabled = true
     catSearchBtn.textContent = t('ui.searching', 'Searching...')
     try {
-      const cfg = readPluginConfig()
+      if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
+    if (autoCastPoolSel) {
+      autoCastPoolSel.value = autoCastPrefs.pool
+      autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    }
+    const cfg = readPluginConfig()
       const key = (catKeyInput?.value?.trim() || (cfg.provider === 'fish' ? cfg.apiKey : '')).trim()
       if (catKeyInput?.value?.trim()) {
         await saveFishApiKey(catKeyInput.value.trim()).catch(() => undefined)
@@ -956,11 +972,16 @@ function mount() {
   }
 
   const playMessageById = async (chatId: string, messageId: string, fromAutoplay = false) => {
+    if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
+    if (autoCastPoolSel) {
+      autoCastPoolSel.value = autoCastPrefs.pool
+      autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    }
     const cfg = readPluginConfig()
     if (!cfg.enabled) return
     if (!fromAutoplay) await player.unlock()
 
-    if (cfg.autoVoiceCasting) {
+    if (autoCastPrefs.enabled) {
       await executeAutoCast(true)
     }
 
@@ -1063,6 +1084,11 @@ function mount() {
   }
 
   const executeAutoCast = async (silent = false) => {
+    if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
+    if (autoCastPoolSel) {
+      autoCastPoolSel.value = autoCastPrefs.pool
+      autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    }
     const cfg = readPluginConfig()
     if (autoCastBtn && !silent) {
       autoCastBtn.disabled = true
@@ -1073,7 +1099,7 @@ function mount() {
         state,
         globalVoices,
         favoriteVoices,
-        config: cfg,
+        config: { ...cfg, autoVoiceCasting: autoCastPrefs.enabled, autoVoiceCastingPool: autoCastPrefs.pool },
         fishApiKey: catKeyInput?.value || '',
         onLog: (m) => pushDebug(m),
       })
@@ -1120,7 +1146,7 @@ function mount() {
     } finally {
       if (autoCastBtn && !silent) {
         autoCastBtn.disabled = false
-        autoCastBtn.textContent = t('ui.autoCast', 'Auto-Cast Voices')
+        autoCastBtn.textContent = t('ui.autoCastRunNow', 'Run')
       }
     }
   }
@@ -1138,7 +1164,7 @@ function mount() {
       renderCast()
       pushDebug(`Scanned card cast: ${nextCast.length} member(s).`)
       tavo.utils?.toast?.(t('ui.scanSuccessToast', `Chat Voice: found ${nextCast.length} character(s).`, { count: nextCast.length }))
-      if (readPluginConfig().autoVoiceCasting) {
+      if (autoCastPrefs.enabled) {
         await executeAutoCast(true)
       }
     } catch (err) {
@@ -1258,6 +1284,15 @@ function mount() {
   stopBtn?.addEventListener('click', () => player.stop(renderProgress))
   scanBtn?.addEventListener('click', () => void runScan())
   autoCastBtn?.addEventListener('click', () => void executeAutoCast(false))
+  autoCastToggle?.addEventListener('change', () => {
+    autoCastPrefs.enabled = autoCastToggle.checked
+    if (autoCastPoolSel) autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    void saveAutoCastPrefs(autoCastPrefs).catch(() => undefined)
+  })
+  autoCastPoolSel?.addEventListener('change', () => {
+    autoCastPrefs.pool = autoCastPoolSel.value === 'community' ? 'community' : 'favorite'
+    void saveAutoCastPrefs(autoCastPrefs).catch(() => undefined)
+  })
 
   addCharBtn?.addEventListener('click', () => {
     const member: CastMember = {
@@ -1408,6 +1443,11 @@ function mount() {
 
   // Load persisted catalog & sound preferences
   const hydrateExtras = async () => {
+    if (autoCastToggle) autoCastToggle.checked = autoCastPrefs.enabled
+    if (autoCastPoolSel) {
+      autoCastPoolSel.value = autoCastPrefs.pool
+      autoCastPoolSel.disabled = !autoCastPrefs.enabled
+    }
     const cfg = readPluginConfig()
     if (catLangSel && !catLangSel.options.length) {
       for (const lang of FISH_CATALOG_LANGUAGES) {
@@ -1423,6 +1463,10 @@ function mount() {
     }
     favoriteVoices = await loadFavoriteVoices()
     globalVoices = await loadGlobalVoices()
+    autoCastPrefs = await loadAutoCastPrefs({
+      enabled: cfg.autoVoiceCasting,
+      pool: cfg.autoVoiceCastingPool,
+    })
     favoriteSounds = await loadFavoriteSounds()
     autoSounds = await loadAutoSoundCache()
     soundSettings = await loadSoundSettings()
