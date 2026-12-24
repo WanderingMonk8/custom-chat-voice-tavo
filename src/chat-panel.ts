@@ -2,12 +2,15 @@ import './tavo-types'
 import {
   GLOBAL_FAB_POS_KEY,
   loadChatState,
+  loadGlobalVoices,
   loadSavedRecordings,
   readPluginConfig,
   saveChatState,
+  saveGlobalVoices,
   saveSavedRecordings,
   type CastMember,
   type ChatVoiceState,
+  type GlobalDefaultVoices,
   type SavedRecordingEntry,
 } from './config'
 import { ChatVoiceAudioPlayer, type PlaybackProgress } from './audio-player'
@@ -60,8 +63,10 @@ function mount() {
   const addCharBtn = document.getElementById('cv-add-char')
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
   const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
+  const narratorGlobalCb = document.getElementById('cv-narrator-global') as HTMLInputElement | null
   const userInput = document.getElementById('cv-user-voice') as HTMLInputElement | null
   const userFavSel = document.getElementById('cv-user-fav') as HTMLSelectElement | null
+  const userGlobalCb = document.getElementById('cv-user-global') as HTMLInputElement | null
   const castListEl = document.getElementById('cv-cast-list')
   const savedListEl = document.getElementById('cv-saved-list')
   const debugListEl = document.getElementById('cv-debug-list')
@@ -93,7 +98,8 @@ function mount() {
 
   const player = new ChatVoiceAudioPlayer()
   const soundPlayer = new SoundPreviewPlayer()
-  let state: ChatVoiceState = { narratorVoice: '', userVoice: '', cast: [] }
+  let state: ChatVoiceState = { narratorVoice: '', userVoice: '', useGlobalNarrator: true, useGlobalUser: true, cast: [] }
+  let globalVoices: GlobalDefaultVoices = { narratorVoice: '', userVoice: '' }
   let saved: SavedRecordingEntry[] = []
   let debugEntries: string[] = []
   let activeChatId = ''
@@ -198,20 +204,38 @@ function mount() {
 
   const renderCast = () => {
     if (!castListEl) return
-    if (narratorInput) narratorInput.value = state.narratorVoice
+    const cfg = readPluginConfig()
+    const useGN = state.useGlobalNarrator !== false
+    const useGU = state.useGlobalUser !== false
+    const effNarrator = useGN ? (globalVoices.narratorVoice || cfg.narratorVoice) : state.narratorVoice
+    const effUser = useGU ? (globalVoices.userVoice || cfg.userVoice) : state.userVoice
+
+    if (narratorGlobalCb) narratorGlobalCb.checked = useGN
+    if (narratorInput) narratorInput.value = effNarrator
     if (narratorFavSel) {
-      populateFavoriteSelect(narratorFavSel, state.narratorVoice, (voiceId) => {
-        state.narratorVoice = voiceId
+      populateFavoriteSelect(narratorFavSel, effNarrator, (voiceId) => {
+        if (state.useGlobalNarrator !== false) {
+          globalVoices.narratorVoice = voiceId
+          void saveGlobalVoices(globalVoices).catch(() => undefined)
+        } else {
+          state.narratorVoice = voiceId
+          void persistState()
+        }
         if (narratorInput) narratorInput.value = voiceId
-        void persistState()
       })
     }
-    if (userInput) userInput.value = state.userVoice
+    if (userGlobalCb) userGlobalCb.checked = useGU
+    if (userInput) userInput.value = effUser
     if (userFavSel) {
-      populateFavoriteSelect(userFavSel, state.userVoice, (voiceId) => {
-        state.userVoice = voiceId
+      populateFavoriteSelect(userFavSel, effUser, (voiceId) => {
+        if (state.useGlobalUser !== false) {
+          globalVoices.userVoice = voiceId
+          void saveGlobalVoices(globalVoices).catch(() => undefined)
+        } else {
+          state.userVoice = voiceId
+          void persistState()
+        }
         if (userInput) userInput.value = voiceId
-        void persistState()
       })
     }
     castListEl.innerHTML = ''
@@ -364,16 +388,26 @@ function mount() {
         const target = assignSel.value
         if (!target) return
         if (target === '__narrator__') {
-          state.narratorVoice = v.id
-          void persistState()
+          if (state.useGlobalNarrator !== false) {
+            globalVoices.narratorVoice = v.id
+            void saveGlobalVoices(globalVoices).catch(() => undefined)
+          } else {
+            state.narratorVoice = v.id
+            void persistState()
+          }
           renderCast()
           tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to Narrator.`, {
             voice: v.name,
             target: t('ui.narratorLabel', 'Narrator'),
           }))
         } else if (target === '__user__') {
-          state.userVoice = v.id
-          void persistState()
+          if (state.useGlobalUser !== false) {
+            globalVoices.userVoice = v.id
+            void saveGlobalVoices(globalVoices).catch(() => undefined)
+          } else {
+            state.userVoice = v.id
+            void persistState()
+          }
           renderCast()
           tavo.utils?.toast?.(t('ui.assignedToast', `Assigned ${v.name} to User.`, {
             voice: v.name,
@@ -726,9 +760,14 @@ function mount() {
         .filter((m) => m.text.trim().length > 0)
     }
 
+    const effectiveState: ChatVoiceState = {
+      ...state,
+      narratorVoice: state.useGlobalNarrator !== false ? (globalVoices.narratorVoice || cfg.narratorVoice) : state.narratorVoice,
+      userVoice: state.useGlobalUser !== false ? (globalVoices.userVoice || cfg.userVoice) : state.userVoice,
+    }
     const prepared = await prepareMessageForPlayback(
       rawText,
-      state,
+      effectiveState,
       cfg,
       (m) => {
         if (cfg.debugLog) pushDebug(m)
@@ -899,13 +938,35 @@ function mount() {
     renderCast()
   })
 
-  narratorInput?.addEventListener('change', () => {
-    state.narratorVoice = narratorInput.value.trim()
+  narratorGlobalCb?.addEventListener('change', () => {
+    state.useGlobalNarrator = narratorGlobalCb.checked
     void persistState()
+    renderCast()
+  })
+  narratorInput?.addEventListener('change', () => {
+    const val = narratorInput.value.trim()
+    if (state.useGlobalNarrator !== false) {
+      globalVoices.narratorVoice = val
+      void saveGlobalVoices(globalVoices).catch(() => undefined)
+    } else {
+      state.narratorVoice = val
+      void persistState()
+    }
+  })
+  userGlobalCb?.addEventListener('change', () => {
+    state.useGlobalUser = userGlobalCb.checked
+    void persistState()
+    renderCast()
   })
   userInput?.addEventListener('change', () => {
-    state.userVoice = userInput.value.trim()
-    void persistState()
+    const val = userInput.value.trim()
+    if (state.useGlobalUser !== false) {
+      globalVoices.userVoice = val
+      void saveGlobalVoices(globalVoices).catch(() => undefined)
+    } else {
+      state.userVoice = val
+      void persistState()
+    }
   })
 
   // Catalog listeners
@@ -959,6 +1020,7 @@ function mount() {
     const cfg = readPluginConfig()
     if (catProviderSel) catProviderSel.value = cfg.provider
     favoriteVoices = await loadFavoriteVoices()
+    globalVoices = await loadGlobalVoices()
     favoriteSounds = await loadFavoriteSounds()
     sfxVolume = await loadSfxVolume()
     if (sndVolInput) sndVolInput.value = String(Math.round(sfxVolume * 100))

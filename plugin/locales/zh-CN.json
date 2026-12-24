@@ -91,6 +91,7 @@
   "ui.noDebug": "暂无调试记录。",
   "ui.narratorLabel": "旁白",
   "ui.userLabel": "用户",
+  "ui.useGlobal": "使用全局",
   "ui.voicePlaceholder": "音色 ID / 名称",
   "ui.aliasPlaceholder": "角色名 / 别名（用 / 分隔）",
   "ui.statusIdle": "就绪",

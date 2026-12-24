@@ -307,6 +307,28 @@
   color: #9ca3af;
 }
 
+.cv-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #cbd5e1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.cv-check input[type="checkbox"] {
+  accent-color: #6366f1;
+  cursor: pointer;
+}
+
 .cv-input {
   width: 100%;
   box-sizing: border-box;

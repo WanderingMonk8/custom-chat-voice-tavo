@@ -91,6 +91,7 @@
   "ui.noDebug": "No debug entries yet.",
   "ui.narratorLabel": "Narrator",
   "ui.userLabel": "User",
+  "ui.useGlobal": "Use global",
   "ui.voicePlaceholder": "Voice ID / name",
   "ui.aliasPlaceholder": "Name / Alias (slash-separated)",
   "ui.statusIdle": "Ready",

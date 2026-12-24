@@ -36,8 +36,15 @@ export interface CastMember {
 export interface ChatVoiceState {
   narratorVoice: string
   userVoice: string
+  useGlobalNarrator?: boolean
+  useGlobalUser?: boolean
   cast: CastMember[]
   lastScannedAt?: string
+}
+
+export interface GlobalDefaultVoices {
+  narratorVoice: string
+  userVoice: string
 }
 
 export interface SavedRecordingEntry {
@@ -54,6 +61,7 @@ export interface SavedRecordingEntry {
 }
 
 export const CHAT_STATE_KEY = 'chatVoice.state'
+export const GLOBAL_VOICES_KEY = 'chatVoice.globalVoices'
 export const GLOBAL_SAVED_KEY = 'chatVoice.savedRecordings'
 export const GLOBAL_FAB_POS_KEY = 'chatVoice.fabPosition'
 
@@ -121,6 +129,8 @@ export async function loadChatState(): Promise<ChatVoiceState> {
       return {
         narratorVoice: typeof stored.narratorVoice === 'string' ? stored.narratorVoice : '',
         userVoice: typeof stored.userVoice === 'string' ? stored.userVoice : '',
+        useGlobalNarrator: typeof stored.useGlobalNarrator === 'boolean' ? stored.useGlobalNarrator : !(typeof stored.narratorVoice === 'string' && stored.narratorVoice.trim()),
+        useGlobalUser: typeof stored.useGlobalUser === 'boolean' ? stored.useGlobalUser : !(typeof stored.userVoice === 'string' && stored.userVoice.trim()),
         cast: Array.isArray(stored.cast)
           ? stored.cast
               .filter((item): item is CastMember => Boolean(item && typeof item.name === 'string'))
@@ -138,11 +148,30 @@ export async function loadChatState(): Promise<ChatVoiceState> {
   } catch {
     // Fall back to empty state during chat transitions.
   }
-  return { narratorVoice: '', userVoice: '', cast: [] }
+  return { narratorVoice: '', userVoice: '', useGlobalNarrator: true, useGlobalUser: true, cast: [] }
 }
 
 export async function saveChatState(state: ChatVoiceState): Promise<void> {
   await tavo.variable.set(CHAT_STATE_KEY, state, 'chat')
+}
+
+export async function loadGlobalVoices(): Promise<GlobalDefaultVoices> {
+  try {
+    const raw = (await tavo.variable.get(GLOBAL_VOICES_KEY, 'global')) as Partial<GlobalDefaultVoices> | null
+    if (raw && typeof raw === 'object') {
+      return {
+        narratorVoice: typeof raw.narratorVoice === 'string' ? raw.narratorVoice : '',
+        userVoice: typeof raw.userVoice === 'string' ? raw.userVoice : '',
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { narratorVoice: '', userVoice: '' }
+}
+
+export async function saveGlobalVoices(voices: GlobalDefaultVoices): Promise<void> {
+  await tavo.variable.set(GLOBAL_VOICES_KEY, voices, 'global')
 }
 
 export async function loadSavedRecordings(): Promise<SavedRecordingEntry[]> {
