@@ -10,13 +10,9 @@ const catalogs: Record<'en' | 'zh-CN', Catalog> = {
 }
 
 function lookupPath(catalog: Catalog, key: string): string | undefined {
-  const parts = key.split('.')
-  let cur: unknown = catalog
-  for (const part of parts) {
-    if (!cur || typeof cur !== 'object' || !(part in cur)) return undefined
-    cur = (cur as Record<string, unknown>)[part]
-  }
-  return typeof cur === 'string' ? cur : undefined
+  const direct = catalog[key]
+  if (typeof direct === 'string') return direct
+  return undefined
 }
 
 function interpolate(template: string, params?: Record<string, string | number>): string {

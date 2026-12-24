@@ -1,4 +1,4 @@
-export type TtsProviderId = 'openai' | 'elevenlabs' | 'fish' | 'gemini'
+export type TtsProviderId = 'openrouter' | 'openai' | 'elevenlabs' | 'fish' | 'gemini'
 export type VocalTagMode = 'off' | 'gemini' | 'gemini38' | 'fish_s2'
 export type UiLanguage = 'system' | 'en' | 'zh-CN'
 
@@ -73,7 +73,10 @@ export function readPluginConfig(): PluginConfig {
 
   const providerRaw = str('provider', 'openai')
   const provider: TtsProviderId =
-    providerRaw === 'elevenlabs' || providerRaw === 'fish' || providerRaw === 'gemini'
+    providerRaw === 'openrouter' ||
+    providerRaw === 'elevenlabs' ||
+    providerRaw === 'fish' ||
+    providerRaw === 'gemini'
       ? providerRaw
       : 'openai'
 

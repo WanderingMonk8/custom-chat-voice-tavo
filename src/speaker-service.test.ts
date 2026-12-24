@@ -122,10 +122,16 @@ function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   return out.sort()
 }
 
-test('zh-CN locale catalog matches en locale catalog keys exactly', () => {
-  const enKeys = collectKeys(enCatalog as Record<string, unknown>)
-  const zhKeys = collectKeys(zhCNCatalog as Record<string, unknown>)
-  assert.deepEqual(zhKeys, enKeys)
+test('en and zh-CN locale catalogs are strictly flat with identical keys', () => {
+  const enObj = enCatalog as Record<string, unknown>
+  const zhObj = zhCNCatalog as Record<string, unknown>
+  for (const [k, v] of Object.entries(enObj)) {
+    assert.equal(typeof v, 'string', `en.json key "${k}" must be a flat string`)
+  }
+  for (const [k, v] of Object.entries(zhObj)) {
+    assert.equal(typeof v, 'string', `zh-CN.json key "${k}" must be a flat string`)
+  }
+  assert.deepEqual(Object.keys(zhObj).sort(), Object.keys(enObj).sort())
 })
 
 test('translate resolves explicit zh-CN/en overrides and interpolates params', () => {

@@ -166,6 +166,30 @@ function buildProviderRequest(req: SynthesisRequest): { url: string; init: Reque
     }
   }
 
+  // OpenRouter TTS (OpenAI-compatible /audio/speech)
+  if (config.provider === 'openrouter') {
+    if (!apiKey) throw new Error('OpenRouter TTS requires an API key.')
+    const base = customBase || 'https://openrouter.ai/api/v1'
+    const url = base.endsWith('/audio/speech') ? base : `${base}/audio/speech`
+    return {
+      url,
+      init: {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model || 'mistralai/voxtral-mini-tts-2603',
+          input: text,
+          ...(voice ? { voice } : {}),
+          response_format: 'mp3',
+        }),
+        signal,
+      },
+    }
+  }
+
   // OpenAI-compatible TTS
   const base = customBase || 'https://api.openai.com/v1'
   const url = base.endsWith('/audio/speech') ? base : `${base}/audio/speech`

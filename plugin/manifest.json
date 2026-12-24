@@ -2,7 +2,7 @@
   "specVersion": 2,
   "id": "com.wanderingmonk8.chat-voice",
   "name": { "$t": "plugin.name" },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "WanderingMonk8",
   "description": { "$t": "plugin.description" },
   "releaseNotes": { "$t": "plugin.releaseNotes" },
@@ -68,6 +68,7 @@
           "label": { "$t": "settings.provider" },
           "default": "openai",
           "options": [
+            { "value": "openrouter", "label": { "$t": "providers.openrouter" } },
             { "value": "openai", "label": { "$t": "providers.openai" } },
             { "value": "elevenlabs", "label": { "$t": "providers.elevenlabs" } },
             { "value": "fish", "label": { "$t": "providers.fish" } },
