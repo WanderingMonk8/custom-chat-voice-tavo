@@ -9,6 +9,7 @@ export interface AutoCastTarget {
 
 export interface AutoCastResult {
   assignments: Record<string, string>
+  voiceNames: Record<string, string>
   poolSize: number
   method: 'decision' | 'llm' | 'fallback' | 'none'
 }
@@ -83,7 +84,7 @@ export async function runAutoVoiceCasting(opts: {
   const { state, globalVoices, favoriteVoices, config, fishApiKey, onLog } = opts
   const targets = collectMissingVoiceTargets(state, globalVoices, config)
   if (!targets.length) {
-    return { assignments: {}, poolSize: 0, method: 'none' }
+    return { assignments: {}, voiceNames: {}, poolSize: 0, method: 'none' }
   }
 
   const used = collectUsedVoices(state, globalVoices, config)
@@ -104,11 +105,13 @@ export async function runAutoVoiceCasting(opts: {
 
   if (!pool.length) {
     onLog?.('Auto-cast skipped: no unused candidate voices available in pool.')
-    return { assignments: {}, poolSize: 0, method: 'none' }
+    return { assignments: {}, voiceNames: {}, poolSize: 0, method: 'none' }
   }
 
   // Cap menu to 20 candidates for Decision / LLM reliability
   const candidates = pool.slice(0, 20)
+  const nameMap: Record<string, string> = {}
+  for (const c of candidates) nameMap[c.id] = c.name
 
   // 1. Try Tavo Decisions API (Jev) first
   const canDecision =
@@ -162,7 +165,7 @@ export async function runAutoVoiceCasting(opts: {
           }
         }
         onLog?.(`Auto-cast (Jev) assigned ${Object.keys(assignments).length}/${targets.length} voice(s).`)
-        return { assignments, poolSize: candidates.length, method: 'decision' }
+        return { assignments, voiceNames: nameMap, poolSize: candidates.length, method: 'decision' }
       }
     } catch (err) {
       onLog?.(`Auto-cast Jev failed, trying LLM fallback: ${err instanceof Error ? err.message : String(err)}`)
@@ -205,7 +208,7 @@ export async function runAutoVoiceCasting(opts: {
         }
         if (Object.keys(assignments).length > 0) {
           onLog?.(`Auto-cast (LLM) assigned ${Object.keys(assignments).length}/${targets.length} voice(s).`)
-          return { assignments, poolSize: candidates.length, method: 'llm' }
+          return { assignments, voiceNames: nameMap, poolSize: candidates.length, method: 'llm' }
         }
       }
     } catch (err) {
@@ -216,5 +219,5 @@ export async function runAutoVoiceCasting(opts: {
   // 3. Deterministic distinct fallback
   const assignments = assignDistinctFallback(targets, candidates)
   onLog?.(`Auto-cast (fallback) assigned ${Object.keys(assignments).length}/${targets.length} voice(s).`)
-  return { assignments, poolSize: candidates.length, method: 'fallback' }
+  return { assignments, voiceNames: nameMap, poolSize: candidates.length, method: 'fallback' }
 }

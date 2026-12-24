@@ -5,11 +5,13 @@ import {
   loadChatState,
   loadGlobalVoices,
   loadSavedRecordings,
+  loadVoiceNameMap,
   readPluginConfig,
   saveAutoCastPrefs,
   saveChatState,
   saveGlobalVoices,
   saveSavedRecordings,
+  saveVoiceNameMap,
   type AutoCastPrefs,
   type CastMember,
   type ChatVoiceState,
@@ -80,9 +82,11 @@ function mount() {
   const autoCastPoolSel = document.getElementById('cv-auto-cast-pool') as HTMLSelectElement | null
   const autoCastBtn = document.getElementById('cv-auto-cast') as HTMLButtonElement | null
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
+  const narratorNameEl = document.getElementById('cv-narrator-name')
   const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
   const narratorGlobalCb = document.getElementById('cv-narrator-global') as HTMLInputElement | null
   const userInput = document.getElementById('cv-user-voice') as HTMLInputElement | null
+  const userNameEl = document.getElementById('cv-user-name')
   const userFavSel = document.getElementById('cv-user-fav') as HTMLSelectElement | null
   const userGlobalCb = document.getElementById('cv-user-global') as HTMLInputElement | null
   const castListEl = document.getElementById('cv-cast-list')
@@ -150,6 +154,23 @@ function mount() {
   let catalogTotal = 0
   let catalogHasMore = false
   let favoriteVoices: CatalogVoice[] = []
+  let voiceNameMap: Record<string, string> = {}
+
+  const resolveVoiceLabel = (voiceId: string): string => {
+    const id = voiceId.trim()
+    if (!id) return ''
+    const fav = favoriteVoices.find((f) => f.id === id)
+    if (fav) return fav.name
+    const cat = catalogResults.find((c) => c.id === id)
+    if (cat) return cat.name
+    return voiceNameMap[id] || ''
+  }
+
+  const rememberVoiceName = (voiceId: string, name: string) => {
+    if (!voiceId || !name || voiceNameMap[voiceId] === name) return
+    voiceNameMap[voiceId] = name
+    void saveVoiceNameMap(voiceNameMap).catch(() => undefined)
+  }
 
   let soundMode: 'effects' | 'favs' | 'search' = 'effects'
   let soundFilter: 'all' | SoundKind = 'all'
@@ -262,6 +283,11 @@ function mount() {
     const effUser = useGU ? (globalVoices.userVoice || cfg.userVoice) : state.userVoice
 
     if (narratorGlobalCb) narratorGlobalCb.checked = useGN
+    if (narratorNameEl) {
+      const nLabel = resolveVoiceLabel(effNarrator)
+      narratorNameEl.textContent = nLabel ? `★ ${nLabel}` : ''
+      narratorNameEl.style.display = nLabel ? '' : 'none'
+    }
     if (narratorInput) narratorInput.value = effNarrator
     if (narratorFavSel) {
       populateFavoriteSelect(narratorFavSel, effNarrator, (voiceId) => {
@@ -272,10 +298,15 @@ function mount() {
           state.narratorVoice = voiceId
           void persistState()
         }
-        if (narratorInput) narratorInput.value = voiceId
+        renderCast()
       })
     }
     if (userGlobalCb) userGlobalCb.checked = useGU
+    if (userNameEl) {
+      const uLabel = resolveVoiceLabel(effUser)
+      userNameEl.textContent = uLabel ? `★ ${uLabel}` : ''
+      userNameEl.style.display = uLabel ? '' : 'none'
+    }
     if (userInput) userInput.value = effUser
     if (userFavSel) {
       populateFavoriteSelect(userFavSel, effUser, (voiceId) => {
@@ -286,7 +317,7 @@ function mount() {
           state.userVoice = voiceId
           void persistState()
         }
-        if (userInput) userInput.value = voiceId
+        renderCast()
       })
     }
     castListEl.innerHTML = ''
@@ -333,17 +364,26 @@ function mount() {
       voiceInput.addEventListener('change', () => {
         member.voice = voiceInput.value.trim()
         void persistState()
+        renderCast()
       })
 
       const favSel = document.createElement('select')
       favSel.className = 'cv-input cv-select'
       populateFavoriteSelect(favSel, member.voice, (voiceId) => {
         member.voice = voiceId
-        voiceInput.value = voiceId
         void persistState()
+        renderCast()
       })
 
       card.appendChild(topRow)
+      const memberVoiceLabel = resolveVoiceLabel(member.voice)
+      if (memberVoiceLabel) {
+        const nameTag = document.createElement('div')
+        nameTag.className = 'cv-card-meta'
+        nameTag.style.color = '#c7d2fe'
+        nameTag.textContent = `★ ${memberVoiceLabel}`
+        card.appendChild(nameTag)
+      }
       card.appendChild(voiceInput)
       card.appendChild(favSel)
       castListEl.appendChild(card)
@@ -478,6 +518,7 @@ function mount() {
       assignSel.addEventListener('change', () => {
         const target = assignSel.value
         if (!target) return
+        rememberVoiceName(v.id, v.name)
         if (target === '__narrator__') {
           if (state.useGlobalNarrator !== false) {
             globalVoices.narratorVoice = v.id
@@ -1110,6 +1151,10 @@ function mount() {
         }
         return
       }
+      if (result.voiceNames && Object.keys(result.voiceNames).length > 0) {
+        voiceNameMap = { ...voiceNameMap, ...result.voiceNames }
+        void saveVoiceNameMap(voiceNameMap).catch(() => undefined)
+      }
       let touchedGlobal = false
       let touchedChat = false
       for (const [key, voiceId] of entries) {
@@ -1462,6 +1507,7 @@ function mount() {
       catKeyInput.value = savedFishKey || (cfg.provider === 'fish' ? cfg.apiKey : '')
     }
     favoriteVoices = await loadFavoriteVoices()
+    voiceNameMap = await loadVoiceNameMap()
     globalVoices = await loadGlobalVoices()
     autoCastPrefs = await loadAutoCastPrefs({
       enabled: cfg.autoVoiceCasting,
