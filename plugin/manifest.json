@@ -116,7 +116,7 @@
           "default": false
         },
         {
-          "type": "number",
+          "type": "slider",
           "key": "autoplayDelaySeconds",
           "label": { "$t": "settings.autoplayDelaySeconds" },
           "default": 0,
@@ -153,7 +153,7 @@
         },
         { "type": "header", "label": { "$t": "settings.sectionAudio" } },
         {
-          "type": "number",
+          "type": "slider",
           "key": "prebufferSegments",
           "label": { "$t": "settings.prebufferSegments" },
           "default": 2,
@@ -162,7 +162,7 @@
           "step": 1
         },
         {
-          "type": "number",
+          "type": "slider",
           "key": "maxConcurrency",
           "label": { "$t": "settings.maxConcurrency" },
           "default": 4,
@@ -171,7 +171,7 @@
           "step": 1
         },
         {
-          "type": "number",
+          "type": "slider",
           "key": "rateLimitBudgetSeconds",
           "label": { "$t": "settings.rateLimitBudgetSeconds" },
           "default": 60,
@@ -192,7 +192,7 @@
           "default": false
         },
         {
-          "type": "number",
+          "type": "slider",
           "key": "maxSavedRecordings",
           "label": { "$t": "settings.maxSavedRecordings" },
           "default": 50,
