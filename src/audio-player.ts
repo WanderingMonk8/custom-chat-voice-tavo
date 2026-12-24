@@ -4,6 +4,19 @@ import {
   createRateLimitTracker,
   synthesizeSpeech,
 } from './tts-providers'
+import {
+  computeSoundCategoryGain,
+  decodeSoundAsset,
+  type FavoriteSound,
+  type PlannedSoundCue,
+  type SoundSettings,
+} from './sound-service'
+
+export interface SfxPlaybackPlan {
+  cues: PlannedSoundCue[]
+  assets: Map<string, FavoriteSound>
+  settings: SoundSettings
+}
 
 export interface SpeechSegment {
   index: number
@@ -127,23 +140,48 @@ function computeGain(
   return Math.min(clamped, PEAK_CEILING / peak)
 }
 
-function encodeBuffersAsWav(
-  items: Array<{ buffer: AudioBuffer; gain: number }>,
+interface TimelineTrack {
+  buffer: AudioBuffer
+  gain: number
+  startFrame: number
+  endFrame: number
+  loop?: boolean
+  fadeInFrames?: number
+  fadeOutFrames?: number
+}
+
+function encodeMixedTimelineAsWav(
+  tracks: TimelineTrack[],
+  totalFrames: number,
   sampleRate: number,
 ): Uint8Array {
-  const totalFrames = items.reduce((sum, it) => sum + it.buffer.length, 0)
-  const pcm = new Int16Array(totalFrames)
-  let offset = 0
-  for (const { buffer, gain } of items) {
-    const ch = buffer.numberOfChannels
-    for (let i = 0; i < buffer.length; i += 1) {
+  const safeFrames = Math.max(1, Math.round(totalFrames))
+  const mix = new Float32Array(safeFrames)
+  for (const t of tracks) {
+    const srcLen = t.buffer.length
+    if (srcLen <= 0) continue
+    const ch = t.buffer.numberOfChannels
+    const start = Math.max(0, Math.round(t.startFrame))
+    const end = Math.min(safeFrames, Math.round(t.endFrame))
+    const fadeIn = Math.max(0, t.fadeInFrames ?? 0)
+    const fadeOut = Math.max(0, t.fadeOutFrames ?? 0)
+    for (let f = start; f < end; f += 1) {
+      const local = f - start
+      const srcIdx = t.loop ? local % srcLen : local
+      if (srcIdx >= srcLen) break
       let s = 0
-      for (let c = 0; c < ch; c += 1) s += buffer.getChannelData(c)[i]
-      s = (s / ch) * gain
-      const clamped = Math.max(-1, Math.min(1, s))
-      pcm[offset + i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
+      for (let c = 0; c < ch; c += 1) s += t.buffer.getChannelData(c)[srcIdx]
+      s /= ch
+      let env = 1
+      if (fadeIn > 0 && local < fadeIn) env = Math.min(env, local / fadeIn)
+      if (fadeOut > 0 && end - f < fadeOut) env = Math.min(env, (end - f) / fadeOut)
+      mix[f] += s * t.gain * env
     }
-    offset += buffer.length
+  }
+  const pcm = new Int16Array(safeFrames)
+  for (let i = 0; i < safeFrames; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, mix[i]))
+    pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff
   }
   const byteLength = pcm.byteLength
   const wav = new ArrayBuffer(44 + byteLength)
@@ -171,6 +209,7 @@ function encodeBuffersAsWav(
 export class ChatVoiceAudioPlayer {
   private audioCtx: AudioContext | null = null
   private activeSource: AudioBufferSourceNode | null = null
+  private activeAmbience = new Map<string, { source: AudioBufferSourceNode; gain: GainNode; startFrame: number; buffer: AudioBuffer; level: number }>()
   private controller: AbortController | null = null
   private voiceProfiles = new Map<string, VoiceGainProfile>()
   private runId = 0
@@ -204,6 +243,14 @@ export class ChatVoiceAudioPlayer {
       }
       this.activeSource = null
     }
+    for (const amb of this.activeAmbience.values()) {
+      try {
+        amb.source.stop()
+      } catch {
+        // ignore
+      }
+    }
+    this.activeAmbience.clear()
     onProgress?.({ status: 'stopped', currentSegment: 0, totalSegments: 0 })
   }
 
@@ -212,6 +259,7 @@ export class ChatVoiceAudioPlayer {
     messageId: string
     segments: SpeechSegment[]
     config: PluginConfig
+    sfxPlan?: SfxPlaybackPlan
     onProgress: (p: PlaybackProgress) => void
     onLog?: (msg: string) => void
   }): Promise<void> {
@@ -219,7 +267,7 @@ export class ChatVoiceAudioPlayer {
     const myRun = this.runId
     const controller = new AbortController()
     this.controller = controller
-    const { segments, config, onProgress, onLog, chatId, messageId } = opts
+    const { segments, config, sfxPlan, onProgress, onLog, chatId, messageId } = opts
 
     if (!segments.length) {
       onProgress({ status: 'idle', messageId, currentSegment: 0, totalSegments: 0, detail: 'Nothing to speak.' })
@@ -315,9 +363,124 @@ export class ChatVoiceAudioPlayer {
     })
     pump()
 
+    // Preload SFX buffers referenced by the scene plan (bounded, non-blocking fallback)
+    const sfxBuffers = new Map<string, { buffer: AudioBuffer; gain: number }>()
+    if (sfxPlan && sfxPlan.cues.length > 0) {
+      const uniqueIds = [...new Set(sfxPlan.cues.map((c) => c.assetId).filter((x): x is string => Boolean(x)))]
+      await Promise.allSettled(
+        uniqueIds.map(async (assetId) => {
+          const asset = sfxPlan.assets.get(assetId)
+          if (!asset) return
+          const buf = await decodeSoundAsset(asset, ctx)
+          if (!buf) return
+          const catGain = computeSoundCategoryGain(buf, asset.kind)
+          const userGain = asset.kind === 'ambience' ? sfxPlan.settings.ambienceVolume : sfxPlan.settings.eventVolume
+          sfxBuffers.set(assetId, { buffer: buf, gain: catGain * userGain })
+        }),
+      )
+    }
+
+    const timelineTracks: TimelineTrack[] = []
+    let cursorFrames = 0
+    const fadeInFrames = Math.round(ctx.sampleRate * 1.2)
+    const fadeOutFrames = Math.round(ctx.sampleRate * 1.5)
+
+    const applyBoundaryAmbience = (boundaryIdx: number) => {
+      if (!sfxPlan?.settings.enableAmbience) return
+      const cuesHere = sfxPlan.cues.filter((c) => c.kind === 'ambience' && c.boundaryIndex === boundaryIdx)
+      for (const cue of cuesHere) {
+        if (cue.action === 'scene') {
+          for (const [id, amb] of this.activeAmbience.entries()) {
+            timelineTracks.push({
+              buffer: amb.buffer,
+              gain: amb.level,
+              startFrame: amb.startFrame,
+              endFrame: Math.max(amb.startFrame + 1, cursorFrames + fadeOutFrames),
+              loop: true,
+              fadeInFrames,
+              fadeOutFrames,
+            })
+            try {
+              amb.gain.gain.cancelScheduledValues(ctx.currentTime)
+              amb.gain.gain.setValueAtTime(amb.gain.gain.value, ctx.currentTime)
+              amb.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5)
+              amb.source.stop(ctx.currentTime + 1.55)
+            } catch {
+              // ignore
+            }
+            this.activeAmbience.delete(id)
+          }
+        } else if (cue.action === 'stop' && cue.assetId && this.activeAmbience.has(cue.assetId)) {
+          const amb = this.activeAmbience.get(cue.assetId)!
+          timelineTracks.push({
+            buffer: amb.buffer,
+            gain: amb.level,
+            startFrame: amb.startFrame,
+            endFrame: Math.max(amb.startFrame + 1, cursorFrames + fadeOutFrames),
+            loop: true,
+            fadeInFrames,
+            fadeOutFrames,
+          })
+          try {
+            amb.gain.gain.cancelScheduledValues(ctx.currentTime)
+            amb.gain.gain.setValueAtTime(amb.gain.gain.value, ctx.currentTime)
+            amb.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5)
+            amb.source.stop(ctx.currentTime + 1.55)
+          } catch {
+            // ignore
+          }
+          this.activeAmbience.delete(cue.assetId)
+        } else if (cue.action === 'play' && cue.assetId && !this.activeAmbience.has(cue.assetId)) {
+          if (this.activeAmbience.size >= 5) continue
+          const loaded = sfxBuffers.get(cue.assetId)
+          if (!loaded) continue
+          const src = ctx.createBufferSource()
+          const g = ctx.createGain()
+          src.buffer = loaded.buffer
+          src.loop = true
+          g.gain.setValueAtTime(0, ctx.currentTime)
+          g.gain.linearRampToValueAtTime(loaded.gain, ctx.currentTime + 1.2)
+          src.connect(g)
+          g.connect(ctx.destination)
+          src.start(0)
+          this.activeAmbience.set(cue.assetId, {
+            source: src,
+            gain: g,
+            startFrame: cursorFrames,
+            buffer: loaded.buffer,
+            level: loaded.gain,
+          })
+          onLog?.(`Ambience started: ${sfxPlan.assets.get(cue.assetId)?.name || cue.assetId}`)
+        }
+      }
+    }
+
+    const playBoundaryEvents = async (boundaryIdx: number) => {
+      if (!sfxPlan?.settings.enableEvents) return
+      const cuesHere = sfxPlan.cues.filter((c) => c.kind === 'event' && c.action === 'play' && c.boundaryIndex === boundaryIdx)
+      for (const cue of cuesHere) {
+        if (this.runId !== myRun || controller.signal.aborted) return
+        if (!cue.assetId) continue
+        const loaded = sfxBuffers.get(cue.assetId)
+        if (!loaded) continue
+        const maxEventFrames = Math.min(loaded.buffer.length, Math.round(ctx.sampleRate * 5))
+        timelineTracks.push({
+          buffer: loaded.buffer,
+          gain: loaded.gain,
+          startFrame: cursorFrames,
+          endFrame: cursorFrames + maxEventFrames,
+        })
+        cursorFrames += maxEventFrames
+        onLog?.(`Event SFX: ${sfxPlan.assets.get(cue.assetId)?.name || cue.assetId}`)
+        await this.playOneBuffer(ctx, loaded.buffer, loaded.gain, controller.signal, 5)
+      }
+    }
+
     try {
       for (let i = 0; i < segments.length; i += 1) {
         if (this.runId !== myRun || controller.signal.aborted) return
+        applyBoundaryAmbience(i)
+        await playBoundaryEvents(i)
         while (!decoded[i] && !errors.has(i)) {
           await new Promise<void>((resolve) => {
             readyWaiters.set(i, resolve)
@@ -335,14 +498,41 @@ export class ChatVoiceAudioPlayer {
           totalSegments: segments.length,
           currentSpeaker: seg.speaker,
         })
+        timelineTracks.push({
+          buffer: item.buffer,
+          gain: item.gain,
+          startFrame: cursorFrames,
+          endFrame: cursorFrames + item.buffer.length,
+        })
+        cursorFrames += item.buffer.length
         await this.playOneBuffer(ctx, item.buffer, item.gain, controller.signal)
       }
+      await playBoundaryEvents(segments.length)
 
-      if (config.saveAudio && this.runId === myRun) {
-        const allItems = decoded.filter(Boolean) as Array<{ buffer: AudioBuffer; gain: number }>
-        if (allItems.length === segments.length) {
-          await this.saveRecording(chatId, messageId, segments, allItems, ctx.sampleRate, config, onLog)
+      // Fade out any remaining ambience loops cleanly at end of message
+      for (const [id, amb] of this.activeAmbience.entries()) {
+        timelineTracks.push({
+          buffer: amb.buffer,
+          gain: amb.level,
+          startFrame: amb.startFrame,
+          endFrame: Math.max(amb.startFrame + 1, cursorFrames),
+          loop: true,
+          fadeInFrames,
+          fadeOutFrames,
+        })
+        try {
+          amb.gain.gain.cancelScheduledValues(ctx.currentTime)
+          amb.gain.gain.setValueAtTime(amb.gain.gain.value, ctx.currentTime)
+          amb.gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2)
+          amb.source.stop(ctx.currentTime + 1.25)
+        } catch {
+          // ignore
         }
+        this.activeAmbience.delete(id)
+      }
+
+      if (config.saveAudio && this.runId === myRun && cursorFrames > 0) {
+        await this.saveRecording(chatId, messageId, segments, timelineTracks, cursorFrames, ctx.sampleRate, config, onLog)
       }
 
       if (this.runId === myRun) {
@@ -362,6 +552,7 @@ export class ChatVoiceAudioPlayer {
     buffer: AudioBuffer,
     gainValue: number,
     signal: AbortSignal,
+    maxSeconds?: number,
   ): Promise<void> {
     return new Promise((resolve) => {
       if (signal.aborted) {
@@ -389,7 +580,11 @@ export class ChatVoiceAudioPlayer {
         if (this.activeSource === source) this.activeSource = null
         resolve()
       }
-      source.start(0)
+      if (typeof maxSeconds === 'number' && maxSeconds > 0 && buffer.duration > maxSeconds) {
+        source.start(0, 0, maxSeconds)
+      } else {
+        source.start(0)
+      }
     })
   }
 
@@ -431,17 +626,18 @@ export class ChatVoiceAudioPlayer {
     chatId: string,
     messageId: string,
     segments: SpeechSegment[],
-    items: Array<{ buffer: AudioBuffer; gain: number }>,
+    tracks: TimelineTrack[],
+    totalFrames: number,
     sampleRate: number,
     config: PluginConfig,
     onLog?: (msg: string) => void,
   ): Promise<void> {
     try {
-      const wav = encodeBuffersAsWav(items, sampleRate)
+      const wav = encodeMixedTimelineAsWav(tracks, totalFrames, sampleRate)
       const fileName = `chat-voice-${chatId}-${messageId}-${Date.now()}.wav`.replace(/[^a-zA-Z0-9._-]/g, '_')
       const saved = await tavo.file.save(fileName, wav, { scope: 'global', mimeType: 'audio/wav' })
       const filePath = typeof saved === 'string' ? saved : saved.path
-      const durationSeconds = items.reduce((s, it) => s + it.buffer.duration, 0)
+      const durationSeconds = totalFrames / sampleRate
       const speakers = new Set(segments.map((s) => s.speaker))
 
       const entry: SavedRecordingEntry = {

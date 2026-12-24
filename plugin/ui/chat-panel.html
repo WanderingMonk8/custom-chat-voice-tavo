@@ -102,25 +102,68 @@
       </div>
 
       <div class="cv-pane" data-pane="sound">
-        <div class="cv-subtabs">
-          <button id="cv-snd-mode-search" class="cv-subtab is-active" type="button" data-i18n="ui.soundSearch">Freesound</button>
+        <div class="cv-subtabs" style="grid-template-columns: repeat(3, 1fr);">
+          <button id="cv-snd-mode-effects" class="cv-subtab is-active" type="button" data-i18n="ui.soundEffects">Effects</button>
           <button id="cv-snd-mode-favs" class="cv-subtab" type="button" data-i18n="ui.soundLibrary">Library</button>
+          <button id="cv-snd-mode-search" class="cv-subtab" type="button" data-i18n="ui.soundSearch">Freesound</button>
         </div>
-        <label class="cv-field">
-          <span class="cv-field-label" data-i18n="ui.freesoundKeyLabel">Freesound API Key</span>
-          <input id="cv-snd-key" class="cv-input" type="password" placeholder="Paste Freesound API key">
-        </label>
-        <label class="cv-field">
-          <span class="cv-field-label"><span data-i18n="ui.sfxVolumeLabel">SFX Volume</span>: <strong id="cv-snd-vol-val">35%</strong></span>
-          <input id="cv-snd-vol" class="cv-slider" type="range" min="0" max="100" step="5" value="35">
-        </label>
-        <div class="cv-controls-row">
-          <input id="cv-snd-query" class="cv-input" type="text" placeholder="Search sounds (e.g. rain, fireplace)...">
-          <button id="cv-snd-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+
+        <div id="cv-snd-effects-box" class="cv-list">
+          <label class="cv-check">
+            <input id="cv-snd-enable-events" type="checkbox">
+            <span data-i18n="ui.enableEventSounds">Enable event sounds (between clips)</span>
+          </label>
+          <label class="cv-check">
+            <input id="cv-snd-enable-ambience" type="checkbox">
+            <span data-i18n="ui.enableAmbienceSounds">Enable ambience sounds (looping)</span>
+          </label>
+          <label class="cv-check">
+            <input id="cv-snd-auto-lookup" type="checkbox">
+            <span data-i18n="ui.autoFreesoundLookup">Auto Freesound lookup (CC0 / CC-BY)</span>
+          </label>
+          <label class="cv-field">
+            <span class="cv-field-label"><span data-i18n="ui.eventVolumeLabel">Event Volume</span>: <strong id="cv-snd-evt-vol-val">80%</strong></span>
+            <input id="cv-snd-evt-vol" class="cv-slider" type="range" min="0" max="100" step="5" value="80">
+          </label>
+          <label class="cv-field">
+            <span class="cv-field-label"><span data-i18n="ui.ambienceVolumeLabel">Ambience Volume</span>: <strong id="cv-snd-amb-vol-val">25%</strong></span>
+            <input id="cv-snd-amb-vol" class="cv-slider" type="range" min="0" max="100" step="5" value="25">
+          </label>
+          <div class="cv-controls-row">
+            <button id="cv-snd-stop" class="cv-btn" type="button" data-i18n="ui.stopSound">Stop Sound</button>
+            <button id="cv-snd-clear-cache" class="cv-btn" type="button" data-i18n="ui.clearAutoCache">Clear Cache</button>
+          </div>
         </div>
-        <div class="cv-footer-actions">
-          <button id="cv-snd-stop" class="cv-link-btn" type="button" data-i18n="ui.stopSound">Stop Sound</button>
+
+        <div id="cv-snd-library-box" class="cv-list" style="display:none;">
+          <div class="cv-controls-row">
+            <select id="cv-snd-upload-kind" class="cv-input cv-select" style="flex:0 0 110px;">
+              <option value="event" data-i18n="ui.soundKindEvent">Event</option>
+              <option value="ambience" data-i18n="ui.soundKindAmbience">Ambience</option>
+            </select>
+            <label class="cv-btn" style="text-align:center;">
+              <span data-i18n="ui.uploadAudio">Upload Audio</span>
+              <input id="cv-snd-upload" type="file" accept="audio/*" style="display:none;">
+            </label>
+          </div>
+          <div class="cv-subtabs" style="grid-template-columns: repeat(3, 1fr);">
+            <button class="cv-subtab is-active" data-snd-filter="all" type="button" data-i18n="ui.filterAll">All</button>
+            <button class="cv-subtab" data-snd-filter="event" type="button" data-i18n="ui.soundKindEvent">Event</button>
+            <button class="cv-subtab" data-snd-filter="ambience" type="button" data-i18n="ui.soundKindAmbience">Ambience</button>
+          </div>
         </div>
+
+        <div id="cv-snd-search-box" class="cv-list" style="display:none;">
+          <label class="cv-field">
+            <span class="cv-field-label" data-i18n="ui.freesoundKeyLabel">Freesound API Key</span>
+            <input id="cv-snd-key" class="cv-input" type="password" placeholder="Paste Freesound API key">
+          </label>
+          <div class="cv-controls-row">
+            <input id="cv-snd-query" class="cv-input" type="text" placeholder="Search sounds (e.g. rain, fireplace)...">
+            <button id="cv-snd-search" class="cv-btn cv-btn-primary cv-btn-compact" type="button" data-i18n="ui.search">Search</button>
+          </div>
+        </div>
+
         <div id="cv-snd-list" class="cv-list"></div>
       </div>
 

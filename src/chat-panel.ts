@@ -28,15 +28,24 @@ import {
 } from './voice-catalog'
 import {
   cacheSoundPreview,
+  clearAutoSoundCache,
+  DEFAULT_SOUND_SETTINGS,
+  inferSoundKind,
+  loadAutoSoundCache,
   loadFavoriteSounds,
   loadFreesoundKey,
-  loadSfxVolume,
+  loadSoundSettings,
+  normalizeSoundAsset,
+  planSceneSoundCues,
   saveFavoriteSounds,
   saveFreesoundKey,
-  saveSfxVolume,
+  saveSoundSettings,
   searchFreesound,
   SoundPreviewPlayer,
+  uploadLocalSound,
   type FavoriteSound,
+  type SoundKind,
+  type SoundSettings,
 } from './sound-service'
 import type { FreesoundSearchResult } from './engine/freesound'
 import type { TtsProviderId } from './config'
@@ -84,11 +93,23 @@ function mount() {
   const catListEl = document.getElementById('cv-cat-list')
 
   // Sound elements
-  const sndSearchTabBtn = document.getElementById('cv-snd-mode-search')
+  const sndEffectsTabBtn = document.getElementById('cv-snd-mode-effects')
   const sndFavsTabBtn = document.getElementById('cv-snd-mode-favs')
+  const sndSearchTabBtn = document.getElementById('cv-snd-mode-search')
+  const sndEffectsBox = document.getElementById('cv-snd-effects-box')
+  const sndLibraryBox = document.getElementById('cv-snd-library-box')
+  const sndSearchBox = document.getElementById('cv-snd-search-box')
+  const sndEnableEventsCb = document.getElementById('cv-snd-enable-events') as HTMLInputElement | null
+  const sndEnableAmbCb = document.getElementById('cv-snd-enable-ambience') as HTMLInputElement | null
+  const sndAutoLookupCb = document.getElementById('cv-snd-auto-lookup') as HTMLInputElement | null
+  const sndEvtVolInput = document.getElementById('cv-snd-evt-vol') as HTMLInputElement | null
+  const sndEvtVolVal = document.getElementById('cv-snd-evt-vol-val')
+  const sndAmbVolInput = document.getElementById('cv-snd-amb-vol') as HTMLInputElement | null
+  const sndAmbVolVal = document.getElementById('cv-snd-amb-vol-val')
+  const sndClearCacheBtn = document.getElementById('cv-snd-clear-cache')
+  const sndUploadKindSel = document.getElementById('cv-snd-upload-kind') as HTMLSelectElement | null
+  const sndUploadInput = document.getElementById('cv-snd-upload') as HTMLInputElement | null
   const sndKeyInput = document.getElementById('cv-snd-key') as HTMLInputElement | null
-  const sndVolInput = document.getElementById('cv-snd-vol') as HTMLInputElement | null
-  const sndVolVal = document.getElementById('cv-snd-vol-val')
   const sndQueryInput = document.getElementById('cv-snd-query') as HTMLInputElement | null
   const sndSearchBtn = document.getElementById('cv-snd-search') as HTMLButtonElement | null
   const sndStopBtn = document.getElementById('cv-snd-stop')
@@ -109,10 +130,12 @@ function mount() {
   let catalogResults: CatalogVoice[] = []
   let favoriteVoices: CatalogVoice[] = []
 
-  let soundMode: 'search' | 'favs' = 'search'
+  let soundMode: 'effects' | 'favs' | 'search' = 'effects'
+  let soundFilter: 'all' | SoundKind = 'all'
   let soundResults: FreesoundSearchResult[] = []
   let favoriteSounds: FavoriteSound[] = []
-  let sfxVolume = 0.35
+  let autoSounds: FavoriteSound[] = []
+  let soundSettings: SoundSettings = { ...DEFAULT_SOUND_SETTINGS }
 
   const pushDebug = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString()}] ${line}`
@@ -443,22 +466,170 @@ function mount() {
     return h || 1
   }
 
+  const setSoundMode = (mode: 'effects' | 'favs' | 'search') => {
+    soundMode = mode
+    sndEffectsTabBtn?.classList.toggle('is-active', mode === 'effects')
+    sndFavsTabBtn?.classList.toggle('is-active', mode === 'favs')
+    sndSearchTabBtn?.classList.toggle('is-active', mode === 'search')
+    if (sndEffectsBox) sndEffectsBox.style.display = mode === 'effects' ? '' : 'none'
+    if (sndLibraryBox) sndLibraryBox.style.display = mode === 'favs' ? '' : 'none'
+    if (sndSearchBox) sndSearchBox.style.display = mode === 'search' ? '' : 'none'
+    renderSounds()
+  }
+
   const renderSounds = () => {
     if (!sndListEl) return
     sndListEl.innerHTML = ''
-    const items = soundMode === 'favs' ? favoriteSounds : soundResults
-    if (!items.length) {
+    if (soundMode === 'effects') {
+      if (sndEnableEventsCb) sndEnableEventsCb.checked = soundSettings.enableEvents
+      if (sndEnableAmbCb) sndEnableAmbCb.checked = soundSettings.enableAmbience
+      if (sndAutoLookupCb) sndAutoLookupCb.checked = soundSettings.autoFreesound
+      if (sndEvtVolInput) sndEvtVolInput.value = String(Math.round(soundSettings.eventVolume * 100))
+      if (sndEvtVolVal) sndEvtVolVal.textContent = `${Math.round(soundSettings.eventVolume * 100)}%`
+      if (sndAmbVolInput) sndAmbVolInput.value = String(Math.round(soundSettings.ambienceVolume * 100))
+      if (sndAmbVolVal) sndAmbVolVal.textContent = `${Math.round(soundSettings.ambienceVolume * 100)}%`
+      if (sndClearCacheBtn) {
+        sndClearCacheBtn.textContent = `${t('ui.clearAutoCache', 'Clear Cache')} (${autoSounds.length})`
+      }
+      return
+    }
+
+    if (soundMode === 'favs') {
+      const combined = [...favoriteSounds, ...autoSounds].filter((s) =>
+        soundFilter === 'all' ? true : s.kind === soundFilter,
+      )
+      if (!combined.length) {
+        const empty = document.createElement('div')
+        empty.className = 'cv-empty'
+        empty.textContent = t('ui.noFavoriteSounds', 'No saved sounds yet. Upload local audio or star a Freesound result.')
+        sndListEl.appendChild(empty)
+        return
+      }
+      for (const s of combined) {
+        const vol = s.kind === 'ambience' ? soundSettings.ambienceVolume : soundSettings.eventVolume
+        const card = document.createElement('div')
+        card.className = 'cv-card'
+
+        const top = document.createElement('div')
+        top.className = 'cv-card-row'
+
+        const nameInput = document.createElement('input')
+        nameInput.className = 'cv-input'
+        nameInput.value = s.name
+        nameInput.addEventListener('change', () => {
+          s.name = nameInput.value.trim() || s.name
+          if (!s.autoCached) void saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+        })
+
+        const playBtn = document.createElement('button')
+        playBtn.type = 'button'
+        playBtn.className = 'cv-mini-btn'
+        playBtn.textContent = '▶'
+        playBtn.addEventListener('click', () => {
+          const p = s.cachedPath
+            ? soundPlayer.playCached(s.cachedPath, s.id, vol, false)
+            : s.previewUrl ? soundPlayer.playUrl(s.previewUrl, s.id, vol, false) : Promise.resolve()
+          void p.catch((err) => pushDebug(`Sound preview failed: ${err instanceof Error ? err.message : String(err)}`))
+        })
+
+        const delBtn = document.createElement('button')
+        delBtn.type = 'button'
+        delBtn.className = 'cv-del-btn'
+        delBtn.textContent = '×'
+        delBtn.addEventListener('click', async () => {
+          if (s.cachedPath) await tavo.file.delete(s.cachedPath, { scope: 'global' }).catch(() => undefined)
+          if (s.autoCached) {
+            autoSounds = autoSounds.filter((x) => x.id !== s.id)
+            const { saveAutoSoundCache } = await import('./sound-service')
+            await saveAutoSoundCache(autoSounds).catch(() => undefined)
+          } else {
+            favoriteSounds = favoriteSounds.filter((x) => x.id !== s.id)
+            await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+          }
+          renderSounds()
+        })
+
+        top.appendChild(nameInput)
+        top.appendChild(playBtn)
+        top.appendChild(delBtn)
+
+        const mid = document.createElement('div')
+        mid.className = 'cv-card-row'
+
+        const kindSel = document.createElement('select')
+        kindSel.className = 'cv-input cv-select'
+        kindSel.style.flex = '0 0 112px'
+        for (const k of ['event', 'ambience'] as const) {
+          const opt = document.createElement('option')
+          opt.value = k
+          opt.textContent = k === 'event' ? t('ui.soundKindEvent', 'Event') : t('ui.soundKindAmbience', 'Ambience')
+          if (s.kind === k) opt.selected = true
+          kindSel.appendChild(opt)
+        }
+        kindSel.addEventListener('change', () => {
+          s.kind = kindSel.value === 'ambience' ? 'ambience' : 'event'
+          if (!s.autoCached) void saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+        })
+
+        const meta = document.createElement('div')
+        meta.className = 'cv-card-meta'
+        meta.style.flex = '1'
+        meta.textContent = [
+          `${Math.round(s.duration * 10) / 10}s`,
+          s.autoCached ? t('ui.autoBadge', 'Auto') : '',
+          s.cachedPath ? t('ui.cachedBadge', 'Cached') : '',
+        ].filter(Boolean).join(' · ')
+
+        mid.appendChild(kindSel)
+        mid.appendChild(meta)
+        if (s.autoCached) {
+          const promoteBtn = document.createElement('button')
+          promoteBtn.type = 'button'
+          promoteBtn.className = 'cv-mini-btn is-fav'
+          promoteBtn.textContent = t('ui.promoteBadge', 'Save')
+          promoteBtn.addEventListener('click', async () => {
+            autoSounds = autoSounds.filter((x) => x.id !== s.id)
+            const promoted = { ...s, autoCached: undefined }
+            delete (promoted as any).autoCached
+            favoriteSounds.unshift(promoted)
+            await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+            const { saveAutoSoundCache } = await import('./sound-service')
+            await saveAutoSoundCache(autoSounds).catch(() => undefined)
+            renderSounds()
+          })
+          mid.appendChild(promoteBtn)
+        }
+
+        const trigInput = document.createElement('input')
+        trigInput.className = 'cv-input'
+        trigInput.value = (s.triggers || []).join(', ')
+        trigInput.placeholder = t('ui.triggersPlaceholder', 'Triggers (comma-separated, e.g. door knock, slam)')
+        trigInput.addEventListener('change', () => {
+          s.triggers = trigInput.value.split(',').map((x) => x.trim()).filter(Boolean)
+          if (!s.autoCached) void saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+        })
+
+        card.appendChild(top)
+        card.appendChild(mid)
+        card.appendChild(trigInput)
+        sndListEl.appendChild(card)
+      }
+      return
+    }
+
+    // Freesound search results
+    if (!soundResults.length) {
       const empty = document.createElement('div')
       empty.className = 'cv-empty'
-      empty.textContent = soundMode === 'favs'
-        ? t('ui.noFavoriteSounds', 'No saved sounds yet. Star a search result to cache it locally.')
-        : t('ui.noSounds', 'Enter your Freesound API key and click Search.')
+      empty.textContent = t('ui.noSounds', 'Enter your Freesound API key and click Search.')
       sndListEl.appendChild(empty)
       return
     }
 
-    for (const s of items) {
+    for (const s of soundResults) {
       const fav = favoriteSounds.find((f) => f.id === s.id)
+      const selectedKind: SoundKind = fav?.kind ?? inferSoundKind(s)
+      const vol = selectedKind === 'ambience' ? soundSettings.ambienceVolume : soundSettings.eventVolume
       const card = document.createElement('div')
       card.className = 'cv-card'
 
@@ -475,30 +646,20 @@ function mount() {
       playBtn.className = 'cv-mini-btn'
       playBtn.textContent = '▶'
       playBtn.addEventListener('click', () => {
-        const playPromise = fav?.cachedPath
-          ? soundPlayer.playCached(fav.cachedPath, s.id, sfxVolume, false)
-          : s.previewUrl
-            ? soundPlayer.playUrl(s.previewUrl, s.id, sfxVolume, false)
-            : Promise.resolve()
-        void playPromise.catch((err) => {
-          pushDebug(`Sound preview failed: ${err instanceof Error ? err.message : String(err)}`)
-        })
+        const p = s.previewUrl ? soundPlayer.playUrl(s.previewUrl, s.id, vol, false) : Promise.resolve()
+        void p.catch((err) => pushDebug(`Sound preview failed: ${err instanceof Error ? err.message : String(err)}`))
       })
 
-      const loopBtn = document.createElement('button')
-      loopBtn.type = 'button'
-      loopBtn.className = 'cv-mini-btn'
-      loopBtn.textContent = t('ui.loopLabel', 'Loop')
-      loopBtn.addEventListener('click', () => {
-        const playPromise = fav?.cachedPath
-          ? soundPlayer.playCached(fav.cachedPath, s.id, sfxVolume, true)
-          : s.previewUrl
-            ? soundPlayer.playUrl(s.previewUrl, s.id, sfxVolume, true)
-            : Promise.resolve()
-        void playPromise.catch((err) => {
-          pushDebug(`Sound loop failed: ${err instanceof Error ? err.message : String(err)}`)
-        })
-      })
+      const kindSel = document.createElement('select')
+      kindSel.className = 'cv-input cv-select'
+      kindSel.style.flex = '0 0 96px'
+      for (const k of ['event', 'ambience'] as const) {
+        const opt = document.createElement('option')
+        opt.value = k
+        opt.textContent = k === 'event' ? t('ui.soundKindEvent', 'Event') : t('ui.soundKindAmbience', 'Ambience')
+        if (selectedKind === k) opt.selected = true
+        kindSel.appendChild(opt)
+      }
 
       const favBtn = document.createElement('button')
       favBtn.type = 'button'
@@ -517,11 +678,16 @@ function mount() {
           } catch (err) {
             pushDebug(`Sound cache failed (saving metadata only): ${err instanceof Error ? err.message : String(err)}`)
           }
-          favoriteSounds.unshift({
-            ...s,
-            ...(cachedPath ? { cachedPath } : {}),
-            savedAt: new Date().toISOString(),
-          })
+          const chosenKind: SoundKind = kindSel.value === 'ambience' ? 'ambience' : 'event'
+          favoriteSounds.unshift(
+            normalizeSoundAsset({
+              ...s,
+              kind: chosenKind,
+              source: 'freesound',
+              cachedPath,
+              savedAt: new Date().toISOString(),
+            }),
+          )
           await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
           renderSounds()
         }
@@ -529,20 +695,20 @@ function mount() {
 
       top.appendChild(title)
       top.appendChild(playBtn)
-      top.appendChild(loopBtn)
       top.appendChild(favBtn)
+
+      const row2 = document.createElement('div')
+      row2.className = 'cv-card-row'
+      row2.appendChild(kindSel)
 
       const meta = document.createElement('div')
       meta.className = 'cv-card-meta'
-      const parts = [
-        `${Math.round(s.duration * 10) / 10}s`,
-        s.username,
-        fav?.cachedPath ? t('ui.cachedBadge', 'Cached') : '',
-      ].filter(Boolean)
-      meta.textContent = parts.join(' · ')
+      meta.style.flex = '1'
+      meta.textContent = `${Math.round(s.duration * 10) / 10}s · ${s.username}`
+      row2.appendChild(meta)
 
       card.appendChild(top)
-      card.appendChild(meta)
+      card.appendChild(row2)
       sndListEl.appendChild(card)
     }
   }
@@ -578,10 +744,7 @@ function mount() {
       const key = sndKeyInput?.value?.trim() || ''
       await saveFreesoundKey(key)
       soundResults = await searchFreesound(sndQueryInput?.value || '', key)
-      soundMode = 'search'
-      sndSearchTabBtn?.classList.add('is-active')
-      sndFavsTabBtn?.classList.remove('is-active')
-      renderSounds()
+      setSoundMode('search')
       pushDebug(`Freesound search: ${soundResults.length} sound(s).`)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -781,11 +944,31 @@ function mount() {
       }
     }
 
+    // Optional scene-aware SFX plan (events between clips + continuous looping ambience)
+    let sfxPlan = undefined
+    if (soundSettings.enableEvents || soundSettings.enableAmbience) {
+      const library = [...favoriteSounds, ...autoSounds]
+      const plan = await planSceneSoundCues({
+        rawMessage: rawText,
+        segmentTexts: prepared.segments.map((s) => s.text),
+        library,
+        settings: soundSettings,
+        freesoundKey: sndKeyInput?.value || '',
+        onLog: (m) => { if (cfg.debugLog) pushDebug(m) },
+      })
+      if (soundSettings.autoFreesound) {
+        autoSounds = await loadAutoSoundCache()
+      }
+      const assetMap = new Map([...favoriteSounds, ...autoSounds].map((s) => [s.assetId, s]))
+      sfxPlan = { cues: plan.cues, assets: assetMap, settings: soundSettings }
+    }
+
     await player.playSegments({
       chatId: effectiveChatId,
       messageId: effectiveMessageId,
       segments: prepared.segments,
       config: cfg,
+      sfxPlan,
       onProgress: (p) => {
         renderProgress(p)
         if (p.status === 'idle' && cfg.saveAudio) {
@@ -988,26 +1171,66 @@ function mount() {
   })
 
   // Sound listeners
-  sndSearchTabBtn?.addEventListener('click', () => {
-    soundMode = 'search'
-    sndSearchTabBtn.classList.add('is-active')
-    sndFavsTabBtn?.classList.remove('is-active')
+  sndEffectsTabBtn?.addEventListener('click', () => setSoundMode('effects'))
+  sndFavsTabBtn?.addEventListener('click', () => setSoundMode('favs'))
+  sndSearchTabBtn?.addEventListener('click', () => setSoundMode('search'))
+  sndEnableEventsCb?.addEventListener('change', () => {
+    soundSettings.enableEvents = sndEnableEventsCb.checked
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndEnableAmbCb?.addEventListener('change', () => {
+    soundSettings.enableAmbience = sndEnableAmbCb.checked
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndAutoLookupCb?.addEventListener('change', () => {
+    soundSettings.autoFreesound = sndAutoLookupCb.checked
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndEvtVolInput?.addEventListener('input', () => {
+    const pct = Number(sndEvtVolInput.value)
+    soundSettings.eventVolume = Math.max(0, Math.min(1, pct / 100))
+    if (sndEvtVolVal) sndEvtVolVal.textContent = `${pct}%`
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndAmbVolInput?.addEventListener('input', () => {
+    const pct = Number(sndAmbVolInput.value)
+    soundSettings.ambienceVolume = Math.max(0, Math.min(1, pct / 100))
+    if (sndAmbVolVal) sndAmbVolVal.textContent = `${pct}%`
+    void saveSoundSettings(soundSettings).catch(() => undefined)
+  })
+  sndClearCacheBtn?.addEventListener('click', async () => {
+    await clearAutoSoundCache().catch(() => undefined)
+    autoSounds = []
     renderSounds()
   })
-  sndFavsTabBtn?.addEventListener('click', () => {
-    soundMode = 'favs'
-    sndFavsTabBtn.classList.add('is-active')
-    sndSearchTabBtn?.classList.remove('is-active')
-    renderSounds()
+  sndUploadInput?.addEventListener('change', async () => {
+    const file = sndUploadInput.files?.[0]
+    sndUploadInput.value = ''
+    if (!file) return
+    try {
+      const kind: SoundKind = sndUploadKindSel?.value === 'ambience' ? 'ambience' : 'event'
+      const added = await uploadLocalSound(file, kind)
+      favoriteSounds.unshift(added)
+      await saveFavoriteSounds(favoriteSounds).catch(() => undefined)
+      renderSounds()
+      pushDebug(`Uploaded ${kind} sound: ${added.name} (${added.duration}s)`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      pushDebug(`Upload failed: ${msg}`)
+      tavo.utils?.toast?.(msg)
+    }
+  })
+  root.querySelectorAll<HTMLButtonElement>('[data-snd-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundFilter = (btn.dataset.sndFilter as 'all' | SoundKind) || 'all'
+      root.querySelectorAll<HTMLButtonElement>('[data-snd-filter]').forEach((b) => {
+        b.classList.toggle('is-active', b === btn)
+      })
+      renderSounds()
+    })
   })
   sndKeyInput?.addEventListener('change', () => {
     void saveFreesoundKey(sndKeyInput.value).catch(() => undefined)
-  })
-  sndVolInput?.addEventListener('input', () => {
-    const pct = Number(sndVolInput.value)
-    sfxVolume = Math.max(0, Math.min(1, pct / 100))
-    if (sndVolVal) sndVolVal.textContent = `${pct}%`
-    void saveSfxVolume(sfxVolume).catch(() => undefined)
   })
   sndSearchBtn?.addEventListener('click', () => void runSoundSearch())
   sndQueryInput?.addEventListener('keydown', (e) => {
@@ -1022,12 +1245,11 @@ function mount() {
     favoriteVoices = await loadFavoriteVoices()
     globalVoices = await loadGlobalVoices()
     favoriteSounds = await loadFavoriteSounds()
-    sfxVolume = await loadSfxVolume()
-    if (sndVolInput) sndVolInput.value = String(Math.round(sfxVolume * 100))
-    if (sndVolVal) sndVolVal.textContent = `${Math.round(sfxVolume * 100)}%`
+    autoSounds = await loadAutoSoundCache()
+    soundSettings = await loadSoundSettings()
     if (sndKeyInput) sndKeyInput.value = await loadFreesoundKey()
     renderCatalog()
-    renderSounds()
+    setSoundMode(soundMode)
     renderCast()
   }
 

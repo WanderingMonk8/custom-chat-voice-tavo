@@ -7,6 +7,7 @@ import { translate } from './i18n.ts'
 import enCatalog from '../plugin/locales/en.json'
 import zhCNCatalog from '../plugin/locales/zh-CN.json'
 import { filterVoices } from './voice-catalog.ts'
+import { inferSoundKind, normalizeSoundAsset } from './sound-service.ts'
 
 const baseConfig: PluginConfig = {
   uiLanguage: 'system',
@@ -154,4 +155,12 @@ test('filterVoices matches by name, id, description, or tag case-insensitively',
   assert.equal(filterVoices(sample, 'story').length, 1)
   assert.equal(filterVoices(sample, 'energetic')[0].id, 'v2')
   assert.equal(filterVoices(sample, '').length, 2)
+})
+
+test('inferSoundKind distinguishes event vs ambience sounds and normalizeSoundAsset defaults safely', () => {
+  assert.equal(inferSoundKind({ name: 'Soft rain on window', duration: 30, tags: ['rain'] }), 'ambience')
+  assert.equal(inferSoundKind({ name: 'Door knock', duration: 1.8, tags: ['wood', 'knock'] }), 'event')
+  const normalized = normalizeSoundAsset({ id: 42, name: 'Thunderclap' })
+  assert.equal(normalized.kind, 'event')
+  assert.equal(normalized.assetId, 'snd_42')
 })
