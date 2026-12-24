@@ -42,6 +42,7 @@
   "autoCastPools.community": "Fish Audio community",
   "settings.vocalTagMode": "TTS vocal tags",
   "settings.skippedTrackerTags": "Skipped tracker tags (comma-separated)",
+  "settings.skippedTrackerTagsHelp": "Tags and their contents are removed before TTS and speaker detection. Supports tag names (tracker, status), asymmetric pairs (<o_ledger></o_l>), and HTML comment marker pairs (<!-- GFX_START --><!-- GFX_END -->, including markers with commas). Standalone HTML comments are always skipped.",
   "settings.sectionAudio": "Audio Engine & Storage",
   "settings.prebufferSegments": "Prebuffer segments before playback",
   "settings.maxConcurrency": "Max synthesis concurrency",

@@ -42,6 +42,7 @@
   "autoCastPools.community": "Fish Audio 社区音色",
   "settings.vocalTagMode": "TTS 情绪/声音标签",
   "settings.skippedTrackerTags": "跳过的状态栏/跟踪标签（逗号分隔）",
+  "settings.skippedTrackerTagsHelp": "匹配的标签及其内容会在语音合成和说话人识别前移除。支持标签名（tracker, status）、不对称标签对（<o_ledger></o_l>）以及 HTML 注释标记对（<!-- GFX_START --><!-- GFX_END -->，支持标记内含逗号）。独立的 HTML 注释会自动跳过。",
   "settings.sectionAudio": "音频引擎与存储",
   "settings.prebufferSegments": "开始播放前预缓冲分段数",
   "settings.maxConcurrency": "最大并发合成数",
