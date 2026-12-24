@@ -62,6 +62,8 @@
   "ui.catalogPlaceholder": "Search voices...",
   "ui.noCatalog": "Click Search to browse voices from the selected provider.",
   "ui.noFavoriteVoices": "No favorite voices saved yet.",
+  "ui.pickFavorite": "★ Pick from favorites...",
+  "ui.noFavoritesShort": "No favorites saved yet",
   "ui.assignTo": "Assign to...",
   "ui.assignedToast": "Assigned {voice} to {target}.",
   "ui.soundSearch": "Freesound",

@@ -59,6 +59,7 @@ function mount() {
   const scanBtn = document.getElementById('cv-scan') as HTMLButtonElement | null
   const addCharBtn = document.getElementById('cv-add-char')
   const narratorInput = document.getElementById('cv-narrator-voice') as HTMLInputElement | null
+  const narratorFavSel = document.getElementById('cv-narrator-fav') as HTMLSelectElement | null
   const castListEl = document.getElementById('cv-cast-list')
   const savedListEl = document.getElementById('cv-saved-list')
   const debugListEl = document.getElementById('cv-debug-list')
@@ -130,6 +131,7 @@ function mount() {
     renderCast()
     renderCatalog()
     renderSounds()
+    renderCast()
     renderSaved()
     renderDebug()
   }
@@ -161,9 +163,44 @@ function mount() {
     await saveChatState(state).catch(() => undefined)
   }
 
+  const populateFavoriteSelect = (
+    sel: HTMLSelectElement,
+    currentVoice: string,
+    onPick: (voiceId: string) => void,
+  ) => {
+    sel.innerHTML = ''
+    if (!favoriteVoices.length) {
+      sel.style.display = 'none'
+      return
+    }
+    sel.style.display = ''
+    const placeholder = document.createElement('option')
+    placeholder.value = ''
+    placeholder.textContent = t('ui.pickFavorite', '★ Pick from favorites...')
+    sel.appendChild(placeholder)
+    for (const fv of favoriteVoices) {
+      const opt = document.createElement('option')
+      opt.value = fv.id
+      opt.textContent = `★ ${fv.name} (${fv.provider})`
+      if (fv.id === currentVoice) opt.selected = true
+      sel.appendChild(opt)
+    }
+    sel.onchange = () => {
+      if (!sel.value) return
+      onPick(sel.value)
+    }
+  }
+
   const renderCast = () => {
     if (!castListEl) return
     if (narratorInput) narratorInput.value = state.narratorVoice
+    if (narratorFavSel) {
+      populateFavoriteSelect(narratorFavSel, state.narratorVoice, (voiceId) => {
+        state.narratorVoice = voiceId
+        if (narratorInput) narratorInput.value = voiceId
+        void persistState()
+      })
+    }
     castListEl.innerHTML = ''
     if (!state.cast.length) {
       const empty = document.createElement('div')
@@ -210,8 +247,17 @@ function mount() {
         void persistState()
       })
 
+      const favSel = document.createElement('select')
+      favSel.className = 'cv-input cv-select'
+      populateFavoriteSelect(favSel, member.voice, (voiceId) => {
+        member.voice = voiceId
+        voiceInput.value = voiceId
+        void persistState()
+      })
+
       card.appendChild(topRow)
       card.appendChild(voiceInput)
+      card.appendChild(favSel)
       castListEl.appendChild(card)
     }
   }
@@ -255,6 +301,7 @@ function mount() {
         }
         void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
         renderCatalog()
+        renderCast()
       })
 
       top.appendChild(title)
@@ -868,6 +915,7 @@ function mount() {
     if (sndKeyInput) sndKeyInput.value = await loadFreesoundKey()
     renderCatalog()
     renderSounds()
+    renderCast()
   }
 
   // ---- Wire custom events from entry.ts ----
