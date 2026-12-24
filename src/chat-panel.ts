@@ -27,6 +27,7 @@ import {
 import { translate } from './i18n'
 import {
   FISH_CATALOG_LANGUAGES,
+  inferVoiceGender,
   loadFavoriteVoices,
   loadFishApiKey,
   saveFavoriteVoices,
@@ -101,6 +102,8 @@ function mount() {
   const catBrowseBtn = document.getElementById('cv-cat-mode-browse')
   const catFavsBtn = document.getElementById('cv-cat-mode-favs')
   const catToolbar = document.getElementById('cv-cat-toolbar')
+  const catFavToolbar = document.getElementById('cv-cat-fav-toolbar')
+  const catFavGenderSel = document.getElementById('cv-cat-fav-gender') as HTMLSelectElement | null
   const catKeyInput = document.getElementById('cv-cat-key') as HTMLInputElement | null
   const catQueryInput = document.getElementById('cv-cat-query') as HTMLInputElement | null
   const catSortSel = document.getElementById('cv-cat-sort') as HTMLSelectElement | null
@@ -149,6 +152,7 @@ function mount() {
   let lastProgress: PlaybackProgress = { status: 'idle', currentSegment: 0, totalSegments: 0 }
 
   let catalogMode: 'browse' | 'favs' = 'browse'
+  let favGenderFilter: 'all' | 'male' | 'female' = 'all'
   let catalogResults: CatalogVoice[] = []
   let catalogPage = 1
   let catalogTotal = 0
@@ -417,8 +421,14 @@ function mount() {
   const renderCatalog = () => {
     if (!catListEl) return
     if (catToolbar) catToolbar.style.display = catalogMode === 'browse' ? '' : 'none'
+    if (catFavToolbar) catFavToolbar.style.display = catalogMode === 'favs' ? 'flex' : 'none'
     catListEl.innerHTML = ''
-    const items = catalogMode === 'favs' ? favoriteVoices : catalogResults
+    const items = catalogMode === 'favs'
+      ? favoriteVoices.filter((v) => {
+          if (favGenderFilter === 'all') return true
+          return inferVoiceGender(v) === favGenderFilter
+        })
+      : catalogResults
     if (catPager) {
       const showPager = catalogMode === 'browse' && items.length > 0
       catPager.style.display = showPager ? 'flex' : 'none'
@@ -461,7 +471,7 @@ function mount() {
         if (isFav) {
           favoriteVoices = favoriteVoices.filter((f) => f.id !== v.id)
         } else {
-          favoriteVoices.unshift(v)
+          favoriteVoices.unshift({ ...v, gender: inferVoiceGender(v) })
         }
         void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
         renderCatalog()
@@ -583,6 +593,29 @@ function mount() {
         }
         assignSel.value = ''
       })
+
+      if (catalogMode === 'favs') {
+        const gSel = document.createElement('select')
+        gSel.className = 'cv-input cv-select'
+        const gVal = inferVoiceGender(v)
+        for (const optDef of [
+          { value: '', label: t('ui.genderAny', 'Unspecified') },
+          { value: 'male', label: t('ui.genderMale', 'Male') },
+          { value: 'female', label: t('ui.genderFemale', 'Female') },
+        ]) {
+          const opt = document.createElement('option')
+          opt.value = optDef.value
+          opt.textContent = optDef.label
+          if (optDef.value === gVal) opt.selected = true
+          gSel.appendChild(opt)
+        }
+        gSel.addEventListener('change', () => {
+          v.gender = gSel.value === 'male' || gSel.value === 'female' ? gSel.value : ''
+          void saveFavoriteVoices(favoriteVoices).catch(() => undefined)
+          renderCatalog()
+        })
+        card.appendChild(gSel)
+      }
 
       card.appendChild(assignSel)
       catListEl.appendChild(card)
@@ -1417,6 +1450,11 @@ function mount() {
     catalogMode = 'favs'
     catFavsBtn.classList.add('is-active')
     catBrowseBtn?.classList.remove('is-active')
+    renderCatalog()
+  })
+  catFavGenderSel?.addEventListener('change', () => {
+    const val = catFavGenderSel.value
+    favGenderFilter = val === 'male' || val === 'female' ? val : 'all'
     renderCatalog()
   })
   catSearchBtn?.addEventListener('click', () => void runCatalogSearch(1))

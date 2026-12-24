@@ -4,6 +4,7 @@ export interface CatalogVoice {
   id: string
   name: string
   provider: 'fish'
+  gender?: '' | 'male' | 'female'
   description?: string
   category?: string
   language?: string
@@ -57,6 +58,16 @@ export const FISH_CATALOG_LANGUAGES = [
   { value: 'th', label: 'Thai' },
   { value: 'id', label: 'Indonesian' },
 ] as const
+
+export function inferVoiceGender(voice: Pick<CatalogVoice, 'name' | 'description' | 'tags' | 'gender'>): '' | 'male' | 'female' {
+  if (voice.gender === 'male' || voice.gender === 'female') return voice.gender
+  const hay = `${voice.name} ${voice.description || ''} ${(voice.tags || []).join(' ')}`.toLowerCase()
+  const hasFemale = /\b(female|woman|women|girl|girls|lady|actress|she|her)\b/.test(hay)
+  const hasMale = /\b(male|man|men|boy|boys|gentleman|actor|deep voice|he|his)\b/.test(hay)
+  if (hasFemale && !hasMale) return 'female'
+  if (hasMale && !hasFemale) return 'male'
+  return ''
+}
 
 export function filterVoices(voices: CatalogVoice[], query: string): CatalogVoice[] {
   const q = query.trim().toLowerCase()
