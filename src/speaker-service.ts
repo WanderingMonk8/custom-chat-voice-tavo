@@ -36,6 +36,7 @@ import {
   resolveSpeakerDecisionSegments,
   resolveTtsTagAnswers,
   speakersForMessageRole,
+  stripSkippedTrackerBlocks,
   suppressUngroundedSpeakerChoices,
   type CharacterLike,
   type PlaybackSegment,
@@ -85,34 +86,8 @@ function escapeRegex(str: string): string {
 }
 
 export function stripTrackerAndHtml(raw: string, skippedTrackerTags: string): string {
-  let text = raw
-
-  // Apply user-configured tracker tag exclusions FIRST (especially comment-marker pairs <!-- A --><!-- B -->)
-  const entries = skippedTrackerTags
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  for (const entry of entries) {
-    const commentPair = /^(<!--[\s\S]*?-->)\s*(<!--[\s\S]*?-->)$/.exec(entry)
-    if (commentPair) {
-      const start = escapeRegex(commentPair[1])
-      const end = escapeRegex(commentPair[2])
-      text = text.replace(new RegExp(`${start}[\\s\\S]*?${end}`, 'gi'), ' ')
-      continue
-    }
-    const asymPair = /^<([a-zA-Z0-9_:-]+)[^>]*>\s*<\/([a-zA-Z0-9_:-]+)>$/.exec(entry)
-    if (asymPair) {
-      const open = escapeRegex(asymPair[1])
-      const close = escapeRegex(asymPair[2])
-      text = text.replace(new RegExp(`<${open}\\b[^>]*>[\\s\\S]*?<\\/${close}>`, 'gi'), ' ')
-      continue
-    }
-    const tag = escapeRegex(entry.replace(/^<\/?|>$/g, ''))
-    if (tag) {
-      text = text.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi'), ' ')
-    }
-  }
+  // Delegate tracker/marker/entity/nested-block stripping directly to core.ts for 100% parity
+  let text = stripSkippedTrackerBlocks(raw, skippedTrackerTags)
 
   // Strip remaining standalone HTML comments, HTML tags, and markdown emphasis markers
   text = text.replace(/<!--[\s\S]*?-->/g, ' ')
